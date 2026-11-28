@@ -1,0 +1,449 @@
+/**
+ * Ergonomics, Clearance, AV Acoustics, Electrical Coordination & Botanical Audit Engine
+ * (`src/furnishings/audit.ts`).
+ *
+ * Pure framework-free TypeScript: zero `three`, `react`, `@pascal-app/*`, or `next` imports.
+ */
+
+import {
+  createOrientedPrismY,
+  extractNodeYawRad,
+  orientedPrismIntersectsAabb3,
+  type OrientedPrismY,
+} from '@kruschdev/pascal-mep-kernel'
+import { getFurnishingSpec } from './catalog'
+import {
+  extractBuildingFurnishingsAnatomy,
+  findContainingRoom,
+  minDistanceToExteriorWallM,
+} from './geometry'
+import {
+  PLANT_MATURITY_SCALE,
+  type PlantMaturity,
+  type SceneNodeLike,
+  round2,
+} from './types'
+
+export type AuditSeverity = 'error' | 'warning' | 'info'
+
+export type FurnishingAuditFinding = {
+  readonly code: string
+  readonly severity: AuditSeverity
+  readonly category: 'clearance' | 'ergonomics' | 'av-acoustics' | 'electrical' | 'botanical'
+  readonly nodeId: string
+  readonly roomName: string
+  readonly message: string
+  readonly recommendation: string
+}
+
+export type FurnishingAuditResult = {
+  readonly passed: boolean
+  readonly errorCount: number
+  readonly warningCount: number
+  readonly infoCount: number
+  readonly totalItemsAudited: number
+  readonly totalElectricalDemandW: number
+  readonly findings: readonly FurnishingAuditFinding[]
+}
+
+type AuditedItem = {
+  readonly node: SceneNodeLike
+  readonly kind: string
+  readonly label: string
+  readonly roomName: string
+  readonly x: number
+  readonly y: number
+  readonly z: number
+  readonly yaw: number
+  readonly widthM: number
+  readonly depthM: number
+  readonly heightM: number
+  readonly wattageW: number
+  readonly isFloorCovering: boolean
+  readonly isDeskTopItem: boolean
+  readonly isWallMounted: boolean
+  readonly isCeilingMounted: boolean
+  readonly outdoorOnly: boolean
+  readonly minFoundationClearanceM: number
+  readonly prism: OrientedPrismY
+}
+
+function safeNum(v: unknown, fallback = 0): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback
+}
+
+function extractAuditedItems(nodes: Readonly<Record<string, SceneNodeLike>>): AuditedItem[] {
+  const out: AuditedItem[] = []
+  for (const node of Object.values(nodes)) {
+    if (node.visible === false) continue
+    if (
+      node.type !== 'furnishings:item' &&
+      node.type !== 'furnishings:electronics' &&
+      node.type !== 'furnishings:plant'
+    ) {
+      continue
+    }
+    const kind = String(node.itemKind ?? node.plantKind ?? '')
+    const spec = getFurnishingSpec(kind)
+    const pos = Array.isArray(node.position) ? node.position : [0, 0, 0]
+    const x = safeNum(pos[0])
+    const y = safeNum(pos[1], spec?.defaultElevationM ?? 0)
+    const z = safeNum(pos[2])
+    const yaw = extractNodeYawRad(node.rotation)
+
+    let widthM = safeNum(node.widthM, spec?.widthM ?? 0.8)
+    let depthM = safeNum(node.depthM, spec?.depthM ?? 0.8)
+    let heightM = safeNum(node.heightM, spec?.heightM ?? 0.8)
+
+    if (node.type === 'furnishings:plant') {
+      const matKey = String(node.maturity ?? 'mature') as PlantMaturity
+      const scale = PLANT_MATURITY_SCALE[matKey] ?? 1.0
+      const canopyR = safeNum(node.canopyRadiusM, (spec?.widthM ?? 1.0) / 2)
+      widthM = canopyR * 2 * scale
+      depthM = canopyR * 2 * scale
+      heightM = safeNum(node.heightM, spec?.heightM ?? 1.2) * scale
+    }
+
+    const qty = Math.max(1, Math.round(safeNum(node.quantity, 1)))
+    const unitW = safeNum(node.wattageW, spec?.wattageW ?? 0)
+    const cos = Math.cos(yaw)
+    const sin = Math.sin(yaw)
+
+    const prism = createOrientedPrismY({
+      centerX: x,
+      centerZ: z,
+      cos,
+      sin,
+      lxMin: -widthM / 2,
+      lxMax: widthM / 2,
+      lzMin: -depthM / 2,
+      lzMax: depthM / 2,
+      yMin: y,
+      yMax: y + heightM,
+    })
+
+    out.push({
+      node,
+      kind,
+      label: typeof node.name === 'string' && node.name.trim() ? node.name : (spec?.label ?? kind),
+      roomName: String(node.roomName ?? node.zoneName ?? 'Unassigned'),
+      x,
+      y,
+      z,
+      yaw,
+      widthM,
+      depthM,
+      heightM,
+      wattageW: unitW * qty,
+      isFloorCovering: Boolean(spec?.isFloorCovering),
+      isDeskTopItem: Boolean(spec?.isDeskTopItem || node.mountStyle === 'desk'),
+      isWallMounted: Boolean(spec?.isWallMounted || node.mountStyle === 'wall-mount'),
+      isCeilingMounted: Boolean(spec?.isCeilingMounted || node.mountStyle === 'ceiling-mount'),
+      outdoorOnly: Boolean(spec?.outdoorOnly),
+      minFoundationClearanceM: spec?.minFoundationClearanceM ?? 0,
+      prism,
+    })
+  }
+  return out
+}
+
+export function auditSceneFurnishings(
+  nodes: Readonly<Record<string, SceneNodeLike>>,
+): FurnishingAuditResult {
+  const anatomy = extractBuildingFurnishingsAnatomy(nodes)
+  const items = extractAuditedItems(nodes)
+  const findings: FurnishingAuditFinding[] = []
+
+  const totalElectricalDemandW = round2(items.reduce((sum, it) => sum + it.wattageW, 0))
+
+  // 1. FRN-CLR-01: Floor-standing furniture footprint overlap check
+  const solidFloorItems = items.filter(
+    (it) =>
+      it.node.type !== 'furnishings:plant' &&
+      !it.isFloorCovering &&
+      !it.isDeskTopItem &&
+      !it.isWallMounted &&
+      !it.isCeilingMounted &&
+      it.kind !== 'dining-chair',
+  )
+  for (let i = 0; i < solidFloorItems.length; i++) {
+    for (let j = i + 1; j < solidFloorItems.length; j++) {
+      const a = solidFloorItems[i]!
+      const b = solidFloorItems[j]!
+      if (a.node.parentId && b.node.parentId && a.node.parentId !== b.node.parentId) continue
+      // Shrink slightly (4cm) so flush-adjacent nightstands/consoles don't false-positive
+      const shrunkBox = {
+        minX: b.prism.aabb.minX + 0.04,
+        maxX: b.prism.aabb.maxX - 0.04,
+        minY: b.prism.aabb.minY + 0.02,
+        maxY: b.prism.aabb.maxY - 0.02,
+        minZ: b.prism.aabb.minZ + 0.04,
+        maxZ: b.prism.aabb.maxZ - 0.04,
+      }
+      if (
+        shrunkBox.minX < shrunkBox.maxX &&
+        shrunkBox.minZ < shrunkBox.maxZ &&
+        orientedPrismIntersectsAabb3(a.prism, shrunkBox)
+      ) {
+        findings.push({
+          code: 'FRN-CLR-01',
+          severity: 'error',
+          category: 'clearance',
+          nodeId: a.node.id,
+          roomName: a.roomName,
+          message: `"${a.label}" overlaps "${b.label}" in 3D space.`,
+          recommendation: 'Separate footprints by at least 0.05m (or 0.76m for an active walkway).',
+        })
+      }
+    }
+  }
+
+  // 2. FRN-CLR-02: Door swing / egress pathway obstruction check (>= 0.914m / 36" clear)
+  for (const it of items) {
+    if (it.isFloorCovering || it.isCeilingMounted || it.isDeskTopItem) continue
+    for (const dp of anatomy.doorPrisms) {
+      const expanded = {
+        minX: dp.aabb.minX - 0.45,
+        maxX: dp.aabb.maxX + 0.45,
+        minY: 0,
+        maxY: 2.1,
+        minZ: dp.aabb.minZ - 0.45,
+        maxZ: dp.aabb.maxZ + 0.45,
+      }
+      if (orientedPrismIntersectsAabb3(it.prism, expanded)) {
+        findings.push({
+          code: 'FRN-CLR-02',
+          severity: 'error',
+          category: 'clearance',
+          nodeId: it.node.id,
+          roomName: it.roomName,
+          message: `"${it.label}" obstructs door swing / egress clearance zone (${dp.id}).`,
+          recommendation: 'Maintain at least 0.914m (36") unobstructed clearance at all doorway swings.',
+        })
+        break
+      }
+    }
+  }
+
+  // 3. FRN-ERG-01: Coffee table to sofa ergonomic reach (0.35m - 0.60m ideal)
+  const sofas = items.filter((it) => it.kind.startsWith('sofa-') || it.kind === 'loveseat')
+  const coffeeTables = items.filter((it) => it.kind === 'coffee-table')
+  for (const ct of coffeeTables) {
+    let nearestDist = Number.POSITIVE_INFINITY
+    for (const sf of sofas) {
+      if (sf.roomName !== ct.roomName) continue
+      const edgeDist = Math.hypot(ct.x - sf.x, ct.z - sf.z) - ct.depthM / 2 - sf.depthM / 2
+      if (edgeDist < nearestDist) nearestDist = edgeDist
+    }
+    if (Number.isFinite(nearestDist) && nearestDist < 0.25) {
+      findings.push({
+        code: 'FRN-ERG-01',
+        severity: 'warning',
+        category: 'ergonomics',
+        nodeId: ct.node.id,
+        roomName: ct.roomName,
+        message: `Coffee table is only ${round2(Math.max(0, nearestDist))}m from sofa edge (< 0.35m legroom).`,
+        recommendation: 'Position coffee table 0.35m–0.55m (14"–22") from the front sofa seat edge.',
+      })
+    }
+  }
+
+  // 4. FRN-AV-01: TV / display viewing distance & eye-level mount check (THX/SMPTE 1.2x–2.8x diagonal)
+  const displays = items.filter(
+    (it) =>
+      it.node.type === 'furnishings:electronics' &&
+      (it.kind === 'tv-oled-wall' || it.kind === 'tv-oled-stand' || it.kind === 'projector-screen'),
+  )
+  for (const tv of displays) {
+    const diagIn = safeNum(tv.node.screenDiagonalIn, 65)
+    const diagM = diagIn * 0.0254
+    const centerY = tv.y + tv.heightM / 2
+    if (tv.kind === 'tv-oled-wall' && centerY > 1.75) {
+      findings.push({
+        code: 'FRN-AV-01',
+        severity: 'warning',
+        category: 'av-acoustics',
+        nodeId: tv.node.id,
+        roomName: tv.roomName,
+        message: `${diagIn}" wall-mounted display center is ${round2(centerY)}m AFF (exceeds 1.75m ergonomic neck-angle limit).`,
+        recommendation: 'Mount TV center near seated eye level (1.05m–1.35m AFF) to prevent viewing strain.',
+      })
+    }
+    const roomSofas = sofas.filter((sf) => sf.roomName === tv.roomName)
+    if (roomSofas.length > 0) {
+      const distM = Math.min(...roomSofas.map((sf) => Math.hypot(sf.x - tv.x, sf.z - tv.z)))
+      const minView = diagM * 1.1
+      const maxView = diagM * 3.0
+      if (distM < minView) {
+        findings.push({
+          code: 'FRN-AV-01',
+          severity: 'warning',
+          category: 'av-acoustics',
+          nodeId: tv.node.id,
+          roomName: tv.roomName,
+          message: `Seating distance (${round2(distM)}m) is too close for a ${diagIn}" display (recommended >= ${round2(minView)}m).`,
+          recommendation: 'Increase viewing distance or downsize screen diagonal for comfortable 30°–40° FOV.',
+        })
+      } else if (distM > maxView) {
+        findings.push({
+          code: 'FRN-AV-01',
+          severity: 'info',
+          category: 'av-acoustics',
+          nodeId: tv.node.id,
+          roomName: tv.roomName,
+          message: `Seating distance (${round2(distM)}m) exceeds optimal 4K acuity range for a ${diagIn}" display (<= ${round2(maxView)}m).`,
+          recommendation: 'Consider upsizing the display or moving primary seating closer.',
+        })
+      }
+    }
+  }
+
+  // 5. FRN-AV-02: Stereo / 5.1 Left-Right speaker symmetry check
+  const speakersByRoom = new Map<string, { left?: AuditedItem; right?: AuditedItem; display?: AuditedItem }>()
+  for (const it of items) {
+    if (it.node.type !== 'furnishings:electronics') continue
+    const role = String(it.node.channelRole ?? '')
+    const entry = speakersByRoom.get(it.roomName) ?? {}
+    if (role === 'left') entry.left = it
+    if (role === 'right') entry.right = it
+    if (role === 'display') entry.display = it
+    speakersByRoom.set(it.roomName, entry)
+  }
+  for (const [roomName, group] of speakersByRoom) {
+    if ((group.left && !group.right) || (!group.left && group.right)) {
+      const present = (group.left ?? group.right)!
+      findings.push({
+        code: 'FRN-AV-02',
+        severity: 'warning',
+        category: 'av-acoustics',
+        nodeId: present.node.id,
+        roomName,
+        message: `Unpaired stereo channel in ${roomName} (only "${present.node.channelRole}" speaker placed).`,
+        recommendation: 'Place matching Left and Right main speakers symmetrically around the display.',
+      })
+    } else if (group.left && group.right && group.display) {
+      const dL = Math.hypot(group.left.x - group.display.x, group.left.z - group.display.z)
+      const dR = Math.hypot(group.right.x - group.display.x, group.right.z - group.display.z)
+      if (Math.abs(dL - dR) > 0.65) {
+        findings.push({
+          code: 'FRN-AV-02',
+          severity: 'info',
+          category: 'av-acoustics',
+          nodeId: group.left.node.id,
+          roomName,
+          message: `L/R speakers are asymmetric relative to the display (L=${round2(dL)}m vs R=${round2(dR)}m).`,
+          recommendation: 'Equalize L/R speaker spacing from the display center for balanced stereo imaging.',
+        })
+      }
+    }
+  }
+
+  // 6. FRN-ELC-01: Room plug-in electrical load aggregation & NEC 80% 15A branch circuit check (1440W)
+  const wattsByRoom = new Map<string, { watts: number; firstNodeId: string }>()
+  for (const it of items) {
+    if (it.wattageW <= 0) continue
+    const prev = wattsByRoom.get(it.roomName)
+    wattsByRoom.set(it.roomName, {
+      watts: (prev?.watts ?? 0) + it.wattageW,
+      firstNodeId: prev?.firstNodeId ?? it.node.id,
+    })
+  }
+  for (const [roomName, load] of wattsByRoom) {
+    if (load.watts > 1440) {
+      findings.push({
+        code: 'FRN-ELC-01',
+        severity: 'warning',
+        category: 'electrical',
+        nodeId: load.firstNodeId,
+        roomName,
+        message: `Combined plug-in AV/workstation load in ${roomName} is ${round2(load.watts)}W (${round2(load.watts / 120)}A), exceeding 80% continuous rating of a single 15A 120V circuit (1440W).`,
+        recommendation: 'Coordinate a dedicated 20A circuit or split workstation/AV loads across two branch circuits in krusch:electrical.',
+      })
+    }
+  }
+
+  // 7. FRN-ELC-02: Outlet proximity check if krusch:electrical receptacles are present in scene
+  if (anatomy.outlets.length > 0) {
+    for (const it of items) {
+      if (it.wattageW < 50) continue
+      const minOutletM = Math.min(...anatomy.outlets.map((o) => Math.hypot(o.x - it.x, o.z - it.z)))
+      if (minOutletM > 2.4) {
+        findings.push({
+          code: 'FRN-ELC-02',
+          severity: 'info',
+          category: 'electrical',
+          nodeId: it.node.id,
+          roomName: it.roomName,
+          message: `"${it.label}" (${it.wattageW}W) is ${round2(minOutletM)}m from the nearest electrical receptacle (> 2.4m standard cord reach).`,
+          recommendation: 'Add a duplex or recessed media receptacle within 1.8m (6 ft) in krusch:electrical.',
+        })
+      }
+    }
+  }
+
+  // 8. FRN-BOT-01 & FRN-BOT-02: Botanical foundation root clearance & outdoor-tree-indoors checks
+  const plantItems = items.filter((it) => it.node.type === 'furnishings:plant')
+  for (const pl of plantItems) {
+    const insideRoom = findContainingRoom(pl.x, pl.z, anatomy.rooms)
+    if (pl.outdoorOnly && insideRoom && !insideRoom.isOutdoor) {
+      findings.push({
+        code: 'FRN-BOT-02',
+        severity: 'error',
+        category: 'botanical',
+        nodeId: pl.node.id,
+        roomName: insideRoom.name,
+        message: `Outdoor landscape species "${pl.label}" is placed inside enclosed interior room "${insideRoom.name}".`,
+        recommendation: 'Move outside to the yard/patio or swap to a potted indoor houseplant (Fiddle-Leaf Fig, Monstera, Snake Plant).',
+      })
+    } else if (pl.minFoundationClearanceM > 0 && anatomy.walls.length > 0 && (!insideRoom || insideRoom.isOutdoor)) {
+      const distM = minDistanceToExteriorWallM(pl.x, pl.z, anatomy.walls)
+      if (distM < pl.minFoundationClearanceM - 0.05) {
+        findings.push({
+          code: 'FRN-BOT-01',
+          severity: pl.minFoundationClearanceM >= 2.5 ? 'error' : 'warning',
+          category: 'botanical',
+          nodeId: pl.node.id,
+          roomName: pl.roomName,
+          message: `"${pl.label}" is ${round2(distM)}m from the exterior wall/foundation (minimum ${pl.minFoundationClearanceM}m required for root & canopy clearance).`,
+          recommendation: `Relocate at least ${pl.minFoundationClearanceM}m from foundation walls and roof eaves.`,
+        })
+      }
+    }
+  }
+
+  // 9. FRN-BOT-03: Tree trunk & canopy crowding check
+  const trees = plantItems.filter((p) => p.kind.startsWith('tree-'))
+  for (let i = 0; i < trees.length; i++) {
+    for (let j = i + 1; j < trees.length; j++) {
+      const a = trees[i]!
+      const b = trees[j]!
+      const dist = Math.hypot(a.x - b.x, a.z - b.z)
+      const minSpacing = (a.widthM + b.widthM) * 0.35
+      if (dist < minSpacing) {
+        findings.push({
+          code: 'FRN-BOT-03',
+          severity: 'warning',
+          category: 'botanical',
+          nodeId: a.node.id,
+          roomName: a.roomName,
+          message: `Tree "${a.label}" and "${b.label}" are crowded (${round2(dist)}m apart; recommended >= ${round2(minSpacing)}m).`,
+          recommendation: 'Increase spacing so mature canopies receive sunlight and airflow.',
+        })
+      }
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === 'error').length
+  const warningCount = findings.filter((f) => f.severity === 'warning').length
+  const infoCount = findings.filter((f) => f.severity === 'info').length
+
+  return {
+    passed: errorCount === 0,
+    errorCount,
+    warningCount,
+    infoCount,
+    totalItemsAudited: items.length,
+    totalElectricalDemandW,
+    findings,
+  }
+}

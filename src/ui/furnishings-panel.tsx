@@ -1,0 +1,517 @@
+'use client'
+
+/**
+ * Left-rail EditorHostPanel for `krusch:furnishings`.
+ * Auto-Furnish & Landscape controls, searchable 7-domain 75-item catalog browser,
+ * precision X/Z/Yaw placement, and live staging + audit summary.
+ */
+
+import { type AnyNode, emitter, runAsSingleSceneHistoryStep } from '@pascal-app/core'
+import { openEditorView, useScene, useViewer } from '@pascal-app/editor'
+import { useMemo, useState } from 'react'
+import { furnishingsAgentOperations } from '../agent-operations'
+import {
+  auditSceneFurnishings,
+  buildFurnishingsBom,
+  buildFurnishingsSchedule,
+  searchFurnishingsCatalog,
+} from '../furnishings'
+import {
+  BUDGET_TIERS,
+  type BudgetTier,
+  DOMAIN_COLORS,
+  DOMAIN_LABELS,
+  FURNISHING_DOMAINS,
+  type FurnishingCatalogItem,
+  type FurnishingDomain,
+  PLANT_SEASONS,
+  type PlantSeason,
+  STYLE_PRESET_PALETTES,
+  STYLE_PRESETS,
+  type SceneNodeLike,
+  type StylePreset,
+} from '../furnishings/types'
+import { FURNISHINGS_SCHEDULE_VIEW_ID } from '../render'
+import { useFurnishingsUi } from './store'
+
+const inputStyle = {
+  width: '100%',
+  padding: '5px 7px',
+  borderRadius: 6,
+  background: 'var(--bg-secondary, rgba(255,255,255,0.06))',
+  border: '1px solid var(--border, rgba(255,255,255,0.16))',
+  color: 'inherit',
+  fontSize: 12,
+} as const
+
+function fmtUsd(n: number): string {
+  return `$${n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
+}
+
+function resolveActiveLevel(nodes: Readonly<Record<string, AnyNode>>, selectedLevelId: string | null): string | null {
+  if (selectedLevelId && nodes[selectedLevelId]) return selectedLevelId
+  for (const n of Object.values(nodes)) {
+    if (n.type === 'level') return n.id
+  }
+  return null
+}
+
+export default function FurnishingsHostPanel() {
+  const nodes = useScene((s) => s.nodes)
+  const createNodes = useScene((s) => s.createNodes)
+  const deleteNodes = useScene((s) => s.deleteNodes)
+  const selectedLevelId = useViewer((s) => s.selection.levelId)
+
+  const {
+    stylePreset,
+    budgetTier,
+    season,
+    includeInteriorFurniture,
+    includeElectronics,
+    includeHouseplants,
+    includeRugsAndDecor,
+    includeExteriorLandscaping,
+    searchQuery,
+    activeDomain,
+    defaultRoomName,
+    placeX,
+    placeZ,
+    placeRotDeg,
+    setStylePreset,
+    setBudgetTier,
+    setSeason,
+    setIncludeInteriorFurniture,
+    setIncludeElectronics,
+    setIncludeHouseplants,
+    setIncludeRugsAndDecor,
+    setIncludeExteriorLandscaping,
+    setSearchQuery,
+    setActiveDomain,
+    setDefaultRoomName,
+    setPlaceX,
+    setPlaceZ,
+    setPlaceRotDeg,
+  } = useFurnishingsUi()
+
+  const [statusMsg, setStatusMsg] = useState<string>('')
+  const [lastPlacedId, setLastPlacedId] = useState<string | null>(null)
+
+  const sceneRec = nodes as unknown as Readonly<Record<string, SceneNodeLike>>
+  const schedule = useMemo(() => buildFurnishingsSchedule(sceneRec), [sceneRec])
+  const bom = useMemo(() => buildFurnishingsBom(sceneRec, { schedule }), [sceneRec, schedule])
+  const audit = useMemo(() => auditSceneFurnishings(sceneRec), [sceneRec])
+
+  const catalogMatches = useMemo(
+    () =>
+      searchFurnishingsCatalog({
+        query: searchQuery,
+        domain: activeDomain,
+        limit: 80,
+      }),
+    [searchQuery, activeDomain],
+  )
+
+  const handleAutoPopulate = () => {
+    const levelId = resolveActiveLevel(nodes, selectedLevelId)
+    if (!levelId) {
+      setStatusMsg('No building level found in scene.')
+      return
+    }
+    try {
+      const res = furnishingsAgentOperations.furnishings_autopopulate(
+        nodes as unknown as Parameters<typeof furnishingsAgentOperations.furnishings_autopopulate>[0],
+        {
+          stylePreset,
+          budgetTier,
+          season,
+          includeInteriorFurniture,
+          includeElectronics,
+          includeHouseplants,
+          includeRugsAndDecor,
+          includeExteriorLandscaping,
+          clearExisting: true,
+        },
+        { activeLevelId: levelId } as Parameters<typeof furnishingsAgentOperations.furnishings_autopopulate>[2],
+      )
+      runAsSingleSceneHistoryStep(useScene, () => {
+        if (res.changes.delete && res.changes.delete.length > 0) {
+          deleteNodes(res.changes.delete as AnyNode['id'][])
+        }
+        if (res.changes.create && res.changes.create.length > 0) {
+          createNodes(
+            res.changes.create.map((c) => ({
+              node: c.node,
+              parentId: c.parentId as AnyNode['id'],
+            })),
+          )
+        }
+      })
+      setStatusMsg(res.result.summary)
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Auto-populate failed.')
+    }
+  }
+
+  const handleClearAll = () => {
+    const ids = Object.values(nodes)
+      .filter((n) => n.type.startsWith('furnishings:'))
+      .map((n) => n.id)
+    if (ids.length === 0) return
+    runAsSingleSceneHistoryStep(useScene, () => {
+      deleteNodes(ids as AnyNode['id'][])
+    })
+    setStatusMsg(`Removed ${ids.length} furnishings & botanical node(s).`)
+  }
+
+  const handlePlace = (item: FurnishingCatalogItem) => {
+    const levelId = resolveActiveLevel(nodes, selectedLevelId)
+    if (!levelId) {
+      setStatusMsg('No building level found in scene.')
+      return
+    }
+    const px = placeX.trim() !== '' && Number.isFinite(Number(placeX)) ? Number(placeX) : 0
+    const pz = placeZ.trim() !== '' && Number.isFinite(Number(placeZ)) ? Number(placeZ) : 0
+    const rotRad = (placeRotDeg * Math.PI) / 180
+    const ctx = { activeLevelId: levelId } as Parameters<typeof furnishingsAgentOperations.furnishings_place_item>[2]
+
+    try {
+      const res =
+        item.nodeType === 'furnishings:plant'
+          ? furnishingsAgentOperations.furnishings_place_plant(
+              nodes as unknown as Parameters<typeof furnishingsAgentOperations.furnishings_place_plant>[0],
+              {
+                plantKind: item.kind,
+                position: [px, 0, pz],
+                rotation: rotRad,
+                zoneName: item.indoorOnly ? defaultRoomName : 'Yard',
+                season,
+              },
+              ctx,
+            )
+          : item.nodeType === 'furnishings:electronics'
+            ? furnishingsAgentOperations.furnishings_place_electronics(
+                nodes as unknown as Parameters<typeof furnishingsAgentOperations.furnishings_place_electronics>[0],
+                {
+                  itemKind: item.kind,
+                  position: [px, item.defaultElevationM, pz],
+                  rotation: rotRad,
+                  roomName: defaultRoomName,
+                },
+                ctx,
+              )
+            : furnishingsAgentOperations.furnishings_place_item(
+                nodes as unknown as Parameters<typeof furnishingsAgentOperations.furnishings_place_item>[0],
+                {
+                  itemKind: item.kind,
+                  position: [px, item.defaultElevationM, pz],
+                  rotation: rotRad,
+                  roomName: defaultRoomName,
+                  stylePreset,
+                },
+                ctx,
+              )
+
+      if (res.changes.create && res.changes.create.length > 0) {
+        runAsSingleSceneHistoryStep(useScene, () => {
+          createNodes(
+            (res.changes.create ?? []).map((c) => ({
+              node: c.node,
+              parentId: c.parentId as AnyNode['id'],
+            })),
+          )
+        })
+        setLastPlacedId(res.result.nodeId)
+        setStatusMsg(`Placed ${item.label} at (${px.toFixed(1)}, ${pz.toFixed(1)}).`)
+      }
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Placement failed.')
+    }
+  }
+
+  const handleFocusLast = () => {
+    if (!lastPlacedId) return
+    emitter.emit('camera-controls:frame' as never, { nodeIds: [lastPlacedId] } as never)
+  }
+
+  return (
+    <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12 }}>
+      {/* Live KPI Banner */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: '1fr 1fr',
+          gap: 6,
+          padding: 8,
+          borderRadius: 8,
+          background: 'rgba(15,23,42,0.45)',
+          border: '1px solid var(--border, rgba(255,255,255,0.12))',
+        }}
+      >
+        <div>
+          <div style={{ fontSize: 10, opacity: 0.7 }}>STAGED ITEMS</div>
+          <div style={{ fontWeight: 700, fontSize: 14 }}>{schedule.totalUnits}</div>
+        </div>
+        <div>
+          <div style={{ fontSize: 10, opacity: 0.7 }}>FF&E + LANDSCAPE</div>
+          <div style={{ fontWeight: 700, fontSize: 14, color: '#4ade80' }}>{fmtUsd(bom.grandTotalUsd)}</div>
+        </div>
+        <div>
+          <div style={{ fontSize: 10, opacity: 0.7 }}>PLUG-IN AV / PC LOAD</div>
+          <div style={{ fontWeight: 700, color: '#38bdf8' }}>{schedule.electricalDemand.totalPlugInWattageW} W</div>
+        </div>
+        <div>
+          <div style={{ fontSize: 10, opacity: 0.7 }}>LAYOUT AUDIT</div>
+          <div style={{ fontWeight: 700, color: audit.errorCount > 0 ? '#f87171' : '#4ade80' }}>
+            {audit.errorCount} err · {audit.warningCount} warn
+          </div>
+        </div>
+      </div>
+
+      {/* Auto-Furnish & Landscape Section */}
+      <div
+        style={{
+          padding: 8,
+          borderRadius: 8,
+          border: '1px solid var(--border, rgba(255,255,255,0.12))',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+        }}
+      >
+        <div style={{ fontWeight: 700, fontSize: 12 }}>Auto-Furnish & Exterior Landscape</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11 }}>
+            <span>Style Preset</span>
+            <select value={stylePreset} onChange={(e) => setStylePreset(e.target.value as StylePreset)} style={inputStyle}>
+              {STYLE_PRESETS.map((s) => (
+                <option key={s} value={s}>
+                  {STYLE_PRESET_PALETTES[s].label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11 }}>
+            <span>Season</span>
+            <select value={season} onChange={(e) => setSeason(e.target.value as PlantSeason)} style={inputStyle}>
+              {PLANT_SEASONS.map((s) => (
+                <option key={s} value={s}>
+                  {s[0]!.toUpperCase() + s.slice(1)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11 }}>
+          <span>Budget Tier</span>
+          <select value={budgetTier} onChange={(e) => setBudgetTier(e.target.value as BudgetTier)} style={inputStyle}>
+            {BUDGET_TIERS.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, fontSize: 11 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <input type="checkbox" checked={includeInteriorFurniture} onChange={(e) => setIncludeInteriorFurniture(e.target.checked)} />
+            Furniture
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <input type="checkbox" checked={includeElectronics} onChange={(e) => setIncludeElectronics(e.target.checked)} />
+            TVs / Audio / PC
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <input type="checkbox" checked={includeHouseplants} onChange={(e) => setIncludeHouseplants(e.target.checked)} />
+            Houseplants
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <input type="checkbox" checked={includeRugsAndDecor} onChange={(e) => setIncludeRugsAndDecor(e.target.checked)} />
+            Rugs & Lamps
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 5, gridColumn: '1 / -1' }}>
+            <input type="checkbox" checked={includeExteriorLandscaping} onChange={(e) => setIncludeExteriorLandscaping(e.target.checked)} />
+            Exterior Trees, Bushes & Privacy Hedges
+          </label>
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button
+            type="button"
+            onClick={handleAutoPopulate}
+            style={{
+              flex: 1,
+              padding: '7px 10px',
+              borderRadius: 6,
+              border: 'none',
+              background: '#22c55e',
+              color: '#052e16',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Auto-Furnish & Plant
+          </button>
+          <button
+            type="button"
+            onClick={handleClearAll}
+            style={{
+              padding: '7px 10px',
+              borderRadius: 6,
+              border: '1px solid rgba(248,113,113,0.4)',
+              background: 'rgba(248,113,113,0.12)',
+              color: '#fca5a5',
+              cursor: 'pointer',
+            }}
+          >
+            Clear
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={() => openEditorView(FURNISHINGS_SCHEDULE_VIEW_ID)}
+          style={{
+            padding: '6px 10px',
+            borderRadius: 6,
+            border: '1px solid rgba(56,189,248,0.4)',
+            background: 'rgba(56,189,248,0.12)',
+            color: '#7dd3fc',
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          Open FF&E, AV & Landscape Schedule
+        </button>
+      </div>
+
+      {/* Placement Coordinates */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 5, fontSize: 11 }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span>X (m)</span>
+          <input type="text" placeholder="0" value={placeX} onChange={(e) => setPlaceX(e.target.value)} style={inputStyle} />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span>Z (m)</span>
+          <input type="text" placeholder="0" value={placeZ} onChange={(e) => setPlaceZ(e.target.value)} style={inputStyle} />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span>Yaw (°)</span>
+          <select value={placeRotDeg} onChange={(e) => setPlaceRotDeg(Number(e.target.value))} style={inputStyle}>
+            {[0, 45, 90, 135, 180, 225, 270, 315].map((d) => (
+              <option key={d} value={d}>
+                {d}°
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <input
+          type="text"
+          placeholder="Room / Zone label"
+          value={defaultRoomName}
+          onChange={(e) => setDefaultRoomName(e.target.value)}
+          style={{ ...inputStyle, flex: 1 }}
+        />
+        {lastPlacedId && (
+          <button
+            type="button"
+            onClick={handleFocusLast}
+            style={{
+              padding: '5px 8px',
+              borderRadius: 6,
+              border: '1px solid rgba(255,255,255,0.2)',
+              background: 'rgba(255,255,255,0.08)',
+              color: 'inherit',
+              cursor: 'pointer',
+              fontSize: 11,
+            }}
+          >
+            Focus
+          </button>
+        )}
+      </div>
+
+      {statusMsg && (
+        <div
+          style={{
+            padding: '6px 8px',
+            borderRadius: 6,
+            background: 'rgba(34,197,94,0.12)',
+            border: '1px solid rgba(34,197,94,0.35)',
+            fontSize: 11,
+          }}
+        >
+          {statusMsg}
+        </div>
+      )}
+
+      {/* Searchable 75-Item Catalog */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <input
+          type="search"
+          placeholder="Search 75 furnishings, TVs, speakers, trees, bushes..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          style={inputStyle}
+        />
+        <select
+          value={activeDomain}
+          onChange={(e) => setActiveDomain(e.target.value as FurnishingDomain | '')}
+          style={inputStyle}
+        >
+          <option value="">All 7 Domains (75 items — No Cabinetry)</option>
+          {FURNISHING_DOMAINS.map((dom) => (
+            <option key={dom} value={dom}>
+              {DOMAIN_LABELS[dom]}
+            </option>
+          ))}
+        </select>
+
+        <div style={{ maxHeight: 320, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 5 }}>
+          {catalogMatches.map((item) => (
+            <div
+              key={item.kind}
+              style={{
+                padding: '6px 8px',
+                borderRadius: 6,
+                border: `1px solid ${DOMAIN_COLORS[item.domain]}44`,
+                background: 'rgba(255,255,255,0.03)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 600, fontSize: 11.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {item.label}
+                </div>
+                <div style={{ fontSize: 10, opacity: 0.72 }}>
+                  {DOMAIN_LABELS[item.domain]} · {item.widthM}×{item.depthM}×{item.heightM}m · {fmtUsd(item.estUnitPriceUsd)}
+                  {item.wattageW > 0 ? ` · ${item.wattageW}W` : ''}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handlePlace(item)}
+                style={{
+                  padding: '4px 9px',
+                  borderRadius: 5,
+                  border: 'none',
+                  background: DOMAIN_COLORS[item.domain],
+                  color: '#0f172a',
+                  fontWeight: 700,
+                  fontSize: 11,
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                Place
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}

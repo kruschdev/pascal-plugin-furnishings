@@ -1,0 +1,59 @@
+# Pascal Plugin Furnishings (`@kruschdev/pascal-plugin-furnishings`)
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-sky.svg)](./LICENSE)
+[![Pascal Plugin API v1](https://img.shields.io/badge/Pascal_Plugin_API-v1-38bdf8.svg)](https://github.com/pascalorg/editor)
+[![Kernel](https://img.shields.io/badge/Kernel-%40kruschdev%2Fpascal--mep--kernel-a78bfa.svg)](https://github.com/kruschdev/pascal-mep-kernel)
+[![3D CAD Models](https://img.shields.io/badge/MIT_3D_CAD_Models-75_.glb-22c55e.svg)](#all-7-covered-domains-75-non-cabinetry-items)
+
+An open-source, MIT-licensed **FF&E, Consumer Electronics/AV/Workstations, Soft Goods, Outdoor Living, and Procedural Botanicals & Landscape Plants** plugin for [Pascal Editor](https://github.com/pascalorg/editor).
+
+I built `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`) on top of [`@kruschdev/pascal-mep-kernel`](https://github.com/kruschdev/pascal-mep-kernel) to furnish complete interiors and exterior landscapes with zero external server required. Every item renders immediately via a clean-room procedural Three.js CAD engine (including organic branching trees, bushes, hedges, shrubs, grasses, potted houseplants, OLED TVs, Dolby soundbars, floorstanding speaker arrays, dual-monitor and ultrawide desktop PCs, sofas, tables, desks, beds, rugs, lamps, and patio living), with optional `customGlbUrl` overrides per item and full binary `.glb` export (`bun run export:cad`).
+
+**Strict Non-Cabinetry Boundary:** `krusch:furnishings` explicitly excludes built-in kitchen and bath cabinetry, millwork countertops (`@kruschdev/pascal-plugin-surfaces`), and built-in MEP fixtures (`structural`, `plumbing`, `hvac`, `electrical`) so schedules and CSI BOMs never double-count across plugins.
+
+## All 7 Covered Domains (75 Non-Cabinetry Items)
+
+| # | Domain | Count | Highlights | CSI Division |
+|---|---|---|---|---|
+| 1 | **Seating** | 12 | 3-seat sofa, L-shaped sectional, loveseat, accent armchair, power recliner, ottoman, dining chair, bar stool, ergonomic office chair, entryway bench, chaise lounge, oversized lounger | `12 51 00` / `12 52 00` |
+| 2 | **Tables & Desks** | 11 | Rectangular & round dining tables, coffee table, side/end table, entryway console, electric dual-motor standing desk, executive desk, L-shaped corner desk, 2-drawer nightstand, bistro table, conference table | `12 51 00` / `12 52 00` |
+| 3 | **Beds & Freestanding Storage** | 9 | King/Queen/Twin platform beds, twin bunk bed, 6-drawer dresser, 5-tier open bookshelf, slatted media console, dining credenza/sideboard, freestanding wardrobe armoire | `12 52 00` |
+| 4 | **TVs, Audio & Computers** | 14 | 65"/77" wall & tabletop 4K OLED TVs, 4K laser ceiling projector, 120" projection screen, Dolby Atmos soundbar, floorstanding tower speakers, bookshelf monitors, center channel, 12" powered subwoofer, 9.2ch AV receiver rack, hi-fi turntable, dual-27" & 49" curved ultrawide desktop PC rigs, laptop + 32" dock setup | `27 41 00` |
+| 5 | **Rugs, Lamps & Decor** | 8 | 8×10 rectangular & 7 ft round woven area rugs, arched marble-base floor lamp, ceramic table lamp, large framed gallery art, full-length arched mirror, pinch-pleat drapes, mantel/tabletop decor vignette | `12 48 00` / `12 46 00` |
+| 6 | **Outdoor & Patio Living** | 6 | Teak patio sofa, slatted teak patio dining table, Adirondack chair, 10 ft octagonal patio umbrella, architectural gas fire pit table, poolside sun lounger | `12 93 00` |
+| 7 | **Trees, Bushes & Plants** | 15 | Red Oak shade tree, Japanese Red Maple, Pine/Spruce evergreen, Italian columnar cypress, Mediterranean fan palm, ornamental olive tree, trimmed boxwood globe bush, clipped privacy hedge, flowering hydrangea shrub, fountain ornamental grass, potted fiddle-leaf fig, potted monstera, tall snake plant, cascading Boston fern, modern raised succulent trough | `32 93 00` / `12 45 00` |
+
+## Core Capabilities
+
+- **Room- & Site-Aware Auto-Furnishing + Exterior Landscaping (`furnishings_autopopulate`)**: Consumes `@kruschdev/pascal-mep-kernel/anatomy` (`compileBuildingAnatomy`) to detect rooms (living, media/theater, bedroom, dining, home office, entryway, patio), solid opening-free walls, doorway swing zones, and the building exterior footprint. Stages style-coherent furniture, AV/workstations, indoor houseplants, foundation bushes, rear privacy hedges, and shade/ornamental trees outside foundation root setbacks.
+- **Procedural Botanical Engine**: Seeded deterministic branching (`mulberry32`) for deciduous trees, evergreens, palms, shrubs, hedges, ornamental grasses, and potted houseplants with live **season switching** (`spring`, `summer`, `autumn`, `winter` bare deciduous branches), **growth maturity** (`sapling`, `juvenile`, `mature`, `specimen`), and **pot/planter styles** (`none`, `terracotta`, `ceramic-white`, `ceramic-charcoal`, `woven-basket`, `concrete-trough`, `cedar-box`).
+- **Ergonomics, Clearance, AV Acoustics, Electrical & Botanical Audits (`furnishings_audit_layout`)**:
+  - `FRN-CLR-01` / `FRN-CLR-02`: 3D footprint overlap & doorway egress clearance checks (`>= 0.914m / 36"`).
+  - `FRN-ERG-01`: Coffee table to sofa legroom reach check (`0.35m–0.55m`).
+  - `FRN-AV-01` / `FRN-AV-02`: TV viewing distance (THX/SMPTE FOV), eye-level mounting height, and L/R stereo speaker symmetry checks.
+  - `FRN-ELC-01` / `FRN-ELC-02`: Room plug-in AV/workstation load aggregation (`> 1440W` 80% 15A branch circuit warning) and receptacle proximity check against `krusch:electrical`.
+  - `FRN-BOT-01` / `FRN-BOT-02` / `FRN-BOT-03`: Exterior tree-to-foundation root clearance, outdoor-tree-indoors detection, and tree canopy crowding.
+- **5-Tab FF&E & Landscape Schedule + CSI Div 12 / 27 / 32 Priced BOM (`FurnishingsScheduleView`)**: Room staging breakdown, electrical load handoff table for `krusch:electrical`, botanical species schedule, interactive audit diagnostics, and formula-safe CSV exports (`csvCell`).
+
+## Subpath Exports & Entry Boundary Purity
+
+| Subpath | Purpose | Runtime Constraints |
+|---|---|---|
+| `@kruschdev/pascal-plugin-furnishings` | Full Pascal Editor plugin, left-rail panel, 5-tab schedule view, live inspector, chat cards | Browser + `@pascal-app/editor` |
+| `@kruschdev/pascal-plugin-furnishings/render` | Read-only 3D/2D node renderer manifest (`furnishingsRenderPlugin`) | Zero `@pascal-app/editor` or `next` |
+| `@kruschdev/pascal-plugin-furnishings/furnishings` | Pure 75-item catalog, anatomy adapter, auto-furnisher, audit engine, schedule & CSI BOM + CSV | Zero React, Three.js, or `@pascal-app/*` |
+| `@kruschdev/pascal-plugin-furnishings/cad` | 75 procedural MIT Three.js CAD builders + fresh-per-build PBR material pool | Zero React or `@pascal-app/*` |
+| `@kruschdev/pascal-plugin-furnishings/agent-tools` | 8 pure Zod tool contracts for Pascal AI Chat & MCP | Zero React, Three.js, or `@pascal-app/editor` |
+| `@kruschdev/pascal-plugin-furnishings/agent-operations` | Pure headless scene operations returning `{ result, changes }` | Zero React, Three.js, or `@pascal-app/editor` |
+
+## Commands
+
+```bash
+bun install
+bun run check        # tsc --noEmit + bun test src + 5/5 entry boundary gates + production dist/ build
+bun run export:cad   # Export all 75 clean-room binary .glb models into assets/cad/
+```
+
+## License
+
+MIT. Created by Kevin Ruschman ([@kruschdev](https://github.com/kruschdev)).

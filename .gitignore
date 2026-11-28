@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.agent/
+assets/cad/*.glb
+.DS_Store
+*.log
+.env
+.env.local

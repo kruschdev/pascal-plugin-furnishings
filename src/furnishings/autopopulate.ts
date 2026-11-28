@@ -1,0 +1,920 @@
+/**
+ * Room- & Site-Aware Auto-Furnisher + Exterior Landscaper (`src/furnishings/autopopulate.ts`).
+ *
+ * Consumes `extractBuildingFurnishingsAnatomy()` (powered by `@kruschdev/pascal-mep-kernel`)
+ * to stage every room with zero cabinetry overlap, ergonomic clearances, electronics/AV setups,
+ * potted houseplants, and exterior foundation bushes + privacy hedges + shade/ornamental trees.
+ *
+ * Pure framework-free TypeScript: zero `three`, `react`, `@pascal-app/*`, or `next` imports.
+ */
+
+import {
+  createOrientedPrismY,
+  orientedPrismIntersectsAabb3,
+  type OrientedPrismY,
+} from '@kruschdev/pascal-mep-kernel'
+import { pointInPolygon2D } from '@kruschdev/pascal-mep-kernel/anatomy'
+import { getFurnishingSpec } from './catalog'
+import {
+  type FurnishingRoomAnalysis,
+  extractBuildingFurnishingsAnatomy,
+  findBestSolidWallForRoom,
+  minDistanceToExteriorWallM,
+} from './geometry'
+import {
+  type BudgetTier,
+  type PlantSeason,
+  STYLE_PRESET_PALETTES,
+  type SceneNodeLike,
+  type StylePreset,
+  round3,
+} from './types'
+
+export type FurnishingsAutoPopulateOptions = {
+  readonly levelId?: string
+  readonly stylePreset?: StylePreset
+  readonly budgetTier?: BudgetTier
+  readonly season?: PlantSeason
+  readonly includeInteriorFurniture?: boolean
+  readonly includeElectronics?: boolean
+  readonly includeHouseplants?: boolean
+  readonly includeRugsAndDecor?: boolean
+  readonly includeExteriorLandscaping?: boolean
+  readonly clearExisting?: boolean
+}
+
+export type PlannedNodeCreate = {
+  readonly parentId: string
+  readonly node: Record<string, unknown> & { readonly id: string; readonly type: string }
+}
+
+export type FurnishingsAutoPopulatePlan = {
+  readonly summary: string
+  readonly deleteIds: readonly string[]
+  readonly create: readonly PlannedNodeCreate[]
+  readonly counts: {
+    readonly furnitureItems: number
+    readonly electronicsItems: number
+    readonly indoorPlants: number
+    readonly outdoorPlants: number
+    readonly roomsStaged: number
+  }
+}
+
+const MANAGED_TYPES = new Set([
+  'furnishings:assembly',
+  'furnishings:item',
+  'furnishings:electronics',
+  'furnishings:plant',
+])
+
+export function planFurnishingsAutoPopulate(
+  nodes: Readonly<Record<string, SceneNodeLike>>,
+  options: FurnishingsAutoPopulateOptions = {},
+): FurnishingsAutoPopulatePlan {
+  const stylePreset: StylePreset = options.stylePreset ?? 'mid-century'
+  const budgetTier: BudgetTier = options.budgetTier ?? 'mid-tier'
+  const season: PlantSeason = options.season ?? 'summer'
+  const includeInteriorFurniture = options.includeInteriorFurniture ?? true
+  const includeElectronics = options.includeElectronics ?? true
+  const includeHouseplants = options.includeHouseplants ?? true
+  const includeRugsAndDecor = options.includeRugsAndDecor ?? true
+  const includeExteriorLandscaping = options.includeExteriorLandscaping ?? true
+  const clearExisting = options.clearExisting ?? true
+
+  const palette = STYLE_PRESET_PALETTES[stylePreset]
+  const anatomy = extractBuildingFurnishingsAnatomy(nodes, options.levelId ?? null)
+
+  const targetLevelId = options.levelId ?? anatomy.primaryLevelId
+  if (!targetLevelId || !nodes[targetLevelId]) {
+    return {
+      summary: 'No building level found in scene to stage furnishings.',
+      deleteIds: [],
+      create: [],
+      counts: { furnitureItems: 0, electronicsItems: 0, indoorPlants: 0, outdoorPlants: 0, roomsStaged: 0 },
+    }
+  }
+
+  const deleteIds: string[] = []
+  if (clearExisting) {
+    for (const n of Object.values(nodes)) {
+      if (!MANAGED_TYPES.has(n.type)) continue
+      if (options.levelId && n.parentId && n.parentId !== options.levelId) continue
+      deleteIds.push(n.id)
+    }
+  }
+
+  const usedIds = new Set<string>(Object.keys(nodes))
+  for (const id of deleteIds) usedIds.delete(id)
+
+  const nextId = (prefix: string): string => {
+    let i = 1
+    while (usedIds.has(`${prefix}_${i}`)) i += 1
+    const id = `${prefix}_${i}`
+    usedIds.add(id)
+    return id
+  }
+
+  const create: PlannedNodeCreate[] = []
+  let furnitureItems = 0
+  let electronicsItems = 0
+  let indoorPlants = 0
+  let outdoorPlants = 0
+  let roomsStaged = 0
+
+  // 1. Assembly node (whole-building FF&E & Landscape staging configuration)
+  create.push({
+    parentId: targetLevelId,
+    node: {
+      object: 'node',
+      id: nextId('frnasm'),
+      type: 'furnishings:assembly',
+      name: `FF&E & Landscape Package (${palette.label})`,
+      parentId: targetLevelId,
+      visible: true,
+      metadata: {},
+      position: [0, 0, 0],
+      rotation: 0,
+      stylePreset,
+      budgetTier,
+      season,
+      includeExteriorLandscaping,
+      includeElectronics,
+      includeHouseplants,
+      includeRugsAndDecor,
+      hardinessZone: '7b',
+    },
+  })
+
+  // Track placed exact 3D oriented prisms to guarantee zero collisions
+  const placedPrisms: Array<{ levelId: string; prism: OrientedPrismY }> = []
+
+  const isDoorBlocked = (x: number, z: number, padM = 0.65): boolean => {
+    for (const dp of anatomy.doorPrisms) {
+      const cx = (dp.aabb.minX + dp.aabb.maxX) / 2
+      const cz = (dp.aabb.minZ + dp.aabb.maxZ) / 2
+      if (Math.hypot(x - cx, z - cz) < padM) return true
+    }
+    return false
+  }
+
+  const addFurniture = (params: {
+    levelId: string
+    kind: string
+    x: number
+    y?: number
+    z: number
+    rotation: number
+    roomName: string
+    widthM?: number
+    depthM?: number
+    heightM?: number
+    ignoreCollision?: boolean
+  }) => {
+    const spec = getFurnishingSpec(params.kind)
+    if (!spec) return
+    const fw = round3(params.widthM ?? spec.widthM)
+    const fd = round3(params.depthM ?? spec.depthM)
+    const fh = round3(params.heightM ?? spec.heightM)
+    const fy = round3(params.y ?? spec.defaultElevationM)
+    if (!spec.isFloorCovering && !spec.isDeskTopItem && !spec.isWallMounted && !params.ignoreCollision) {
+      if (isDoorBlocked(params.x, params.z, 0.72)) return
+      const candidatePrism = createOrientedPrismY({
+        centerX: params.x,
+        centerZ: params.z,
+        cos: Math.cos(params.rotation),
+        sin: Math.sin(params.rotation),
+        lxMin: -fw / 2,
+        lxMax: fw / 2,
+        lzMin: -fd / 2,
+        lzMax: fd / 2,
+        yMin: fy,
+        yMax: fy + fh,
+      })
+      for (const placed of placedPrisms) {
+        if (placed.levelId !== params.levelId) continue
+        if (orientedPrismIntersectsAabb3(placed.prism, candidatePrism.aabb)) return
+      }
+      placedPrisms.push({ levelId: params.levelId, prism: candidatePrism })
+    }
+    furnitureItems += 1
+    create.push({
+      parentId: params.levelId,
+      node: {
+        object: 'node',
+        id: nextId('frnitm'),
+        type: 'furnishings:item',
+        name: spec.label,
+        parentId: params.levelId,
+        visible: true,
+        metadata: {},
+        itemKind: spec.kind,
+        position: [round3(params.x), round3(params.y ?? spec.defaultElevationM), round3(params.z)],
+        rotation: round3(params.rotation),
+        roomName: params.roomName,
+        stylePreset,
+        woodFinish: palette.woodFinish,
+        fabricFinish: palette.fabricFinish,
+        metalFinish: palette.metalFinish,
+        widthM: round3(params.widthM ?? spec.widthM),
+        depthM: round3(params.depthM ?? spec.depthM),
+        heightM: round3(params.heightM ?? spec.heightM),
+        quantity: 1,
+        notes: '',
+      },
+    })
+  }
+
+  const addElectronics = (params: {
+    levelId: string
+    kind: string
+    x: number
+    y?: number
+    z: number
+    rotation: number
+    roomName: string
+    screenDiagonalIn?: number
+    channelRole?: string
+    screenState?: 'ambient' | 'cinema' | 'code' | 'off'
+  }) => {
+    const spec = getFurnishingSpec(params.kind)
+    if (!spec) return
+    electronicsItems += 1
+    create.push({
+      parentId: params.levelId,
+      node: {
+        object: 'node',
+        id: nextId('frnav'),
+        type: 'furnishings:electronics',
+        name: spec.label,
+        parentId: params.levelId,
+        visible: true,
+        metadata: {},
+        itemKind: spec.kind,
+        position: [round3(params.x), round3(params.y ?? spec.defaultElevationM), round3(params.z)],
+        rotation: round3(params.rotation),
+        roomName: params.roomName,
+        screenDiagonalIn: params.screenDiagonalIn ?? spec.defaultScreenDiagonalIn ?? 65,
+        mountStyle: spec.defaultMountStyle ?? 'stand',
+        finish: palette.electronicsFinish,
+        widthM: spec.widthM,
+        depthM: spec.depthM,
+        heightM: spec.heightM,
+        wattageW: spec.wattageW,
+        channelRole: params.channelRole ?? spec.defaultChannelRole ?? 'display',
+        screenState: params.screenState ?? 'ambient',
+        quantity: 1,
+        notes: '',
+      },
+    })
+  }
+
+  const addPlant = (params: {
+    levelId: string
+    kind: string
+    x: number
+    z: number
+    rotation?: number
+    zoneName: string
+    isOutdoor: boolean
+    maturity?: 'sapling' | 'juvenile' | 'mature' | 'specimen'
+    seed: number
+  }) => {
+    const spec = getFurnishingSpec(params.kind)
+    if (!spec) return
+    if (params.isOutdoor) outdoorPlants += 1
+    else indoorPlants += 1
+    create.push({
+      parentId: params.levelId,
+      node: {
+        object: 'node',
+        id: nextId('frnplt'),
+        type: 'furnishings:plant',
+        name: spec.label,
+        parentId: params.levelId,
+        visible: true,
+        metadata: {},
+        plantKind: spec.kind,
+        position: [round3(params.x), 0, round3(params.z)],
+        rotation: round3(params.rotation ?? 0),
+        zoneName: params.zoneName,
+        placement: spec.defaultPlacement ?? (params.isOutdoor ? 'in-ground' : 'potted'),
+        species: spec.defaultSpecies ?? spec.label,
+        maturity: params.maturity ?? 'mature',
+        season,
+        potStyle: spec.defaultPlacement === 'in-ground' ? 'none' : (spec.defaultPotStyle ?? palette.potStyle),
+        heightM: spec.heightM,
+        canopyRadiusM: round3(spec.widthM / 2),
+        seed: params.seed,
+        quantity: 1,
+        notes: '',
+      },
+    })
+  }
+
+  const stageRoom = (room: FurnishingRoomAnalysis, idx: number) => {
+    const levelId = room.levelId ?? targetLevelId
+    const cx = room.centroid[0]
+    const cz = room.centroid[1]
+    const anchor = findBestSolidWallForRoom(room, anatomy.walls)
+    const inNx = anchor?.inwardNx ?? 0
+    const inNz = anchor?.inwardNz ?? 1
+    const wallYaw = anchor?.yawRad ?? 0
+    const faceWallYaw = Math.atan2(-inNx, -inNz)
+    const tangX = -inNz
+    const tangZ = inNx
+    const anchorX = anchor?.midX ?? cx
+    const anchorZ = anchor?.midZ ?? room.bounds.minZ + 0.15
+
+    const insideRoom = (x: number, z: number): boolean => pointInPolygon2D(x, z, room.polygon)
+
+    if (room.kind === 'living' || room.kind === 'media') {
+      roomsStaged += 1
+      const isMedia = room.kind === 'media'
+      // Media wall (console + OLED TV + soundbar or 5.1 speakers)
+      const mediaDist = 0.34
+      const mediaX = anchorX + inNx * mediaDist
+      const mediaZ = anchorZ + inNz * mediaDist
+      if (includeInteriorFurniture && insideRoom(mediaX, mediaZ)) {
+        addFurniture({
+          levelId,
+          kind: 'media-console',
+          x: mediaX,
+          z: mediaZ,
+          rotation: wallYaw,
+          roomName: room.name,
+        })
+      }
+      if (includeElectronics && insideRoom(mediaX, mediaZ)) {
+        addElectronics({
+          levelId,
+          kind: 'tv-oled-wall',
+          x: anchorX + inNx * 0.12,
+          y: 1.08,
+          z: anchorZ + inNz * 0.12,
+          rotation: wallYaw,
+          roomName: room.name,
+          screenDiagonalIn: isMedia || room.areaSqm >= 24 ? 77 : 65,
+          channelRole: 'display',
+          screenState: isMedia ? 'cinema' : 'ambient',
+        })
+        if (isMedia) {
+          addElectronics({
+            levelId,
+            kind: 'speaker-center',
+            x: mediaX,
+            y: 0.56,
+            z: mediaZ,
+            rotation: wallYaw,
+            roomName: room.name,
+            channelRole: 'center',
+          })
+          // Symmetric L/R Floorstanding Tower Speakers
+          const spkOff = 1.32
+          const lx = mediaX - tangX * spkOff
+          const lz = mediaZ - tangZ * spkOff
+          const rx = mediaX + tangX * spkOff
+          const rz = mediaZ + tangZ * spkOff
+          if (insideRoom(lx, lz)) {
+            addElectronics({
+              levelId,
+              kind: 'speaker-tower',
+              x: lx,
+              y: 0,
+              z: lz,
+              rotation: wallYaw + 0.14,
+              roomName: room.name,
+              channelRole: 'left',
+            })
+          }
+          if (insideRoom(rx, rz)) {
+            addElectronics({
+              levelId,
+              kind: 'speaker-tower',
+              x: rx,
+              y: 0,
+              z: rz,
+              rotation: wallYaw - 0.14,
+              roomName: room.name,
+              channelRole: 'right',
+            })
+          }
+          const subX = mediaX + tangX * 1.78
+          const subZ = mediaZ + tangZ * 1.78
+          if (insideRoom(subX, subZ)) {
+            addElectronics({
+              levelId,
+              kind: 'subwoofer-powered',
+              x: subX,
+              y: 0,
+              z: subZ,
+              rotation: wallYaw,
+              roomName: room.name,
+              channelRole: 'subwoofer',
+            })
+          }
+        } else {
+          addElectronics({
+            levelId,
+            kind: 'soundbar-dolby',
+            x: mediaX,
+            y: 0.56,
+            z: mediaZ,
+            rotation: wallYaw,
+            roomName: room.name,
+            channelRole: 'soundbar',
+          })
+        }
+      }
+
+      // Rug + Coffee Table + Sofa facing TV at ergonomic viewing distance (~2.6-3.1m)
+      const sofaKind = room.areaSqm >= 28 && Math.min(room.widthM, room.depthM) >= 5.2 ? 'sofa-sectional-l' : 'sofa-3seat'
+      const sofaSpec = getFurnishingSpec(sofaKind)!
+      const coffeeSpec = getFurnishingSpec('coffee-table')!
+      const viewDist = Math.min(3.1, Math.max(2.35, Math.min(room.widthM, room.depthM) * 0.62))
+      const sofaX = anchorX + inNx * viewDist
+      const sofaZ = anchorZ + inNz * viewDist
+      const coffeeOffsetFromSofa = sofaSpec.depthM / 2 + coffeeSpec.depthM / 2 + 0.45
+      const coffeeX = anchorX + inNx * Math.max(1.1, viewDist - coffeeOffsetFromSofa)
+      const coffeeZ = anchorZ + inNz * Math.max(1.1, viewDist - coffeeOffsetFromSofa)
+
+      if (includeRugsAndDecor && insideRoom(coffeeX, coffeeZ)) {
+        addFurniture({
+          levelId,
+          kind: 'area-rug-rect',
+          x: coffeeX,
+          z: coffeeZ,
+          rotation: wallYaw,
+          roomName: room.name,
+          widthM: Math.min(3.05, Math.max(2.0, room.widthM * 0.65)),
+          depthM: Math.min(2.44, Math.max(1.6, room.depthM * 0.55)),
+        })
+      }
+      if (includeInteriorFurniture) {
+        if (insideRoom(sofaX, sofaZ)) {
+          addFurniture({
+            levelId,
+            kind: sofaKind,
+            x: sofaX,
+            z: sofaZ,
+            rotation: faceWallYaw,
+            roomName: room.name,
+          })
+        }
+        if (insideRoom(coffeeX, coffeeZ)) {
+          addFurniture({
+            levelId,
+            kind: 'coffee-table',
+            x: coffeeX,
+            z: coffeeZ,
+            rotation: wallYaw,
+            roomName: room.name,
+          })
+        }
+        // Accent armchair & floor lamp spaced cleanly beyond sofa width
+        const chairOff = sofaSpec.widthM / 2 + 0.68
+        const chairX = coffeeX + tangX * chairOff
+        const chairZ = coffeeZ + tangZ * chairOff
+        if (insideRoom(chairX, chairZ)) {
+          addFurniture({
+            levelId,
+            kind: 'armchair-accent',
+            x: chairX,
+            z: chairZ,
+            rotation: faceWallYaw - Math.PI / 3,
+            roomName: room.name,
+          })
+        }
+        if (includeRugsAndDecor) {
+          const lampOff = sofaSpec.widthM / 2 + 0.58
+          const lampX = sofaX - tangX * lampOff
+          const lampZ = sofaZ - tangZ * lampOff
+          if (insideRoom(lampX, lampZ)) {
+            addFurniture({
+              levelId,
+              kind: 'floor-lamp-arc',
+              x: lampX,
+              z: lampZ,
+              rotation: wallYaw,
+              roomName: room.name,
+            })
+          }
+        }
+      }
+      if (includeHouseplants) {
+        const plantX = mediaX - tangX * 1.65
+        const plantZ = mediaZ - tangZ * 1.65
+        if (insideRoom(plantX, plantZ)) {
+          addPlant({
+            levelId,
+            kind: 'plant-fiddle-leaf-fig',
+            x: plantX,
+            z: plantZ,
+            zoneName: room.name,
+            isOutdoor: false,
+            seed: 101 + idx * 17,
+          })
+        }
+      }
+      return
+    }
+
+    if (room.kind === 'bedroom') {
+      roomsStaged += 1
+      const bedKind = room.areaSqm >= 18 ? 'bed-king' : room.areaSqm >= 12 ? 'bed-queen' : 'bed-twin'
+      const bedSpec = getFurnishingSpec(bedKind)!
+      const bedDist = bedSpec.depthM / 2 + 0.14
+      const bedX = anchorX + inNx * bedDist
+      const bedZ = anchorZ + inNz * bedDist
+
+      if (includeRugsAndDecor && insideRoom(bedX, bedZ)) {
+        addFurniture({
+          levelId,
+          kind: 'area-rug-rect',
+          x: bedX + inNx * 0.35,
+          z: bedZ + inNz * 0.35,
+          rotation: wallYaw,
+          roomName: room.name,
+          widthM: Math.min(2.74, room.widthM * 0.72),
+          depthM: Math.min(2.13, room.depthM * 0.62),
+        })
+      }
+      if (includeInteriorFurniture && insideRoom(bedX, bedZ)) {
+        addFurniture({
+          levelId,
+          kind: bedKind,
+          x: bedX,
+          z: bedZ,
+          rotation: wallYaw,
+          roomName: room.name,
+        })
+        const nsOffset = bedSpec.widthM / 2 + 0.42
+        const nsDist = 0.34
+        for (const side of [-1, 1] as const) {
+          const nxPos = anchorX + inNx * nsDist + tangX * nsOffset * side
+          const nzPos = anchorZ + inNz * nsDist + tangZ * nsOffset * side
+          if (insideRoom(nxPos, nzPos)) {
+            addFurniture({
+              levelId,
+              kind: 'nightstand',
+              x: nxPos,
+              z: nzPos,
+              rotation: wallYaw,
+              roomName: room.name,
+            })
+            if (includeRugsAndDecor) {
+              addFurniture({
+                levelId,
+                kind: 'table-lamp',
+                x: nxPos,
+                y: 0.58,
+                z: nzPos,
+                rotation: wallYaw,
+                roomName: room.name,
+              })
+            }
+          }
+        }
+        // Dresser opposite or adjacent if space allows
+        const dresserX = bedX + inNx * 2.15
+        const dresserZ = bedZ + inNz * 2.15
+        if (insideRoom(dresserX, dresserZ)) {
+          addFurniture({
+            levelId,
+            kind: 'dresser-6drawer',
+            x: dresserX,
+            z: dresserZ,
+            rotation: faceWallYaw,
+            roomName: room.name,
+          })
+        }
+      }
+      if (includeHouseplants) {
+        const px = bedX + tangX * (bedSpec.widthM / 2 + 1.05)
+        const pz = bedZ + tangZ * (bedSpec.widthM / 2 + 1.05)
+        if (insideRoom(px, pz)) {
+          addPlant({
+            levelId,
+            kind: 'plant-snake-planter',
+            x: px,
+            z: pz,
+            zoneName: room.name,
+            isOutdoor: false,
+            seed: 207 + idx * 13,
+          })
+        }
+      }
+      return
+    }
+
+    if (room.kind === 'dining') {
+      roomsStaged += 1
+      const useRound = room.areaSqm < 13
+      const tableKind = useRound ? 'dining-table-round' : 'dining-table-rect'
+      if (includeRugsAndDecor) {
+        addFurniture({
+          levelId,
+          kind: useRound ? 'area-rug-round' : 'area-rug-rect',
+          x: cx,
+          z: cz,
+          rotation: wallYaw,
+          roomName: room.name,
+          widthM: Math.min(2.8, room.widthM * 0.72),
+          depthM: Math.min(2.2, room.depthM * 0.68),
+        })
+      }
+      if (includeInteriorFurniture) {
+        addFurniture({
+          levelId,
+          kind: tableKind,
+          x: cx,
+          z: cz,
+          rotation: wallYaw,
+          roomName: room.name,
+        })
+        const chairOffsets: Array<[number, number, number]> = useRound
+          ? [
+              [0, 0.92, Math.PI],
+              [0, -0.92, 0],
+              [0.92, 0, -Math.PI / 2],
+              [-0.92, 0, Math.PI / 2],
+            ]
+          : [
+              [-0.6, 0.78, Math.PI],
+              [0, 0.78, Math.PI],
+              [0.6, 0.78, Math.PI],
+              [-0.6, -0.78, 0],
+              [0, -0.78, 0],
+              [0.6, -0.78, 0],
+            ]
+        const cosY = Math.cos(wallYaw)
+        const sinY = Math.sin(wallYaw)
+        for (const [lx, lz, localYaw] of chairOffsets) {
+          const chX = cx + lx * cosY + lz * sinY
+          const chZ = cz - lx * sinY + lz * cosY
+          if (insideRoom(chX, chZ)) {
+            addFurniture({
+              levelId,
+              kind: 'dining-chair',
+              x: chX,
+              z: chZ,
+              rotation: wallYaw + localYaw,
+              roomName: room.name,
+              ignoreCollision: true,
+            })
+          }
+        }
+        const credX = anchorX + inNx * 0.32
+        const credZ = anchorZ + inNz * 0.32
+        if (insideRoom(credX, credZ) && Math.hypot(credX - cx, credZ - cz) > 1.45) {
+          addFurniture({
+            levelId,
+            kind: 'credenza-sideboard',
+            x: credX,
+            z: credZ,
+            rotation: wallYaw,
+            roomName: room.name,
+          })
+        }
+      }
+      return
+    }
+
+    if (room.kind === 'office') {
+      roomsStaged += 1
+      const deskX = anchorX + inNx * 0.6
+      const deskZ = anchorZ + inNz * 0.6
+      if (includeInteriorFurniture && insideRoom(deskX, deskZ)) {
+        addFurniture({
+          levelId,
+          kind: 'standing-desk',
+          x: deskX,
+          z: deskZ,
+          rotation: wallYaw,
+          roomName: room.name,
+        })
+        const chairX = deskX + inNx * 0.75
+        const chairZ = deskZ + inNz * 0.75
+        if (insideRoom(chairX, chairZ)) {
+          addFurniture({
+            levelId,
+            kind: 'office-ergonomic-chair',
+            x: chairX,
+            z: chairZ,
+            rotation: faceWallYaw,
+            roomName: room.name,
+          })
+        }
+        const shelfX = anchorX + inNx * 0.28 + tangX * 1.45
+        const shelfZ = anchorZ + inNz * 0.28 + tangZ * 1.45
+        if (insideRoom(shelfX, shelfZ)) {
+          addFurniture({
+            levelId,
+            kind: 'bookshelf-tall',
+            x: shelfX,
+            z: shelfZ,
+            rotation: wallYaw,
+            roomName: room.name,
+          })
+        }
+      }
+      if (includeElectronics && insideRoom(deskX, deskZ)) {
+        addElectronics({
+          levelId,
+          kind: 'desktop-pc-dual-monitor',
+          x: deskX,
+          y: 0.75,
+          z: deskZ,
+          rotation: wallYaw,
+          roomName: room.name,
+          channelRole: 'workstation',
+          screenState: 'code',
+        })
+      }
+      if (includeHouseplants) {
+        const px = anchorX + inNx * 0.5 - tangX * 1.25
+        const pz = anchorZ + inNz * 0.5 - tangZ * 1.25
+        if (insideRoom(px, pz)) {
+          addPlant({
+            levelId,
+            kind: 'plant-monstera-potted',
+            x: px,
+            z: pz,
+            zoneName: room.name,
+            isOutdoor: false,
+            seed: 311 + idx * 19,
+          })
+        }
+      }
+      return
+    }
+
+    if (room.kind === 'entryway') {
+      roomsStaged += 1
+      const conX = anchorX + inNx * 0.28
+      const conZ = anchorZ + inNz * 0.28
+      if (includeInteriorFurniture && insideRoom(conX, conZ)) {
+        addFurniture({
+          levelId,
+          kind: 'console-table',
+          x: conX,
+          z: conZ,
+          rotation: wallYaw,
+          roomName: room.name,
+        })
+      }
+      if (includeHouseplants) {
+        const px = conX + tangX * 0.95
+        const pz = conZ + tangZ * 0.95
+        if (insideRoom(px, pz)) {
+          addPlant({
+            levelId,
+            kind: 'plant-snake-planter',
+            x: px,
+            z: pz,
+            zoneName: room.name,
+            isOutdoor: false,
+            seed: 409 + idx * 7,
+          })
+        }
+      }
+      return
+    }
+
+    if (room.kind === 'patio') {
+      roomsStaged += 1
+      if (includeInteriorFurniture) {
+        addFurniture({
+          levelId,
+          kind: 'patio-sofa-set',
+          x: cx,
+          z: cz - 0.85,
+          rotation: 0,
+          roomName: room.name,
+        })
+        addFurniture({
+          levelId,
+          kind: 'fire-pit-table',
+          x: cx,
+          z: cz + 0.55,
+          rotation: 0,
+          roomName: room.name,
+        })
+      }
+      if (includeExteriorLandscaping) {
+        addPlant({
+          levelId,
+          kind: 'plant-succulent-trough',
+          x: cx + Math.min(1.6, room.widthM * 0.35),
+          z: cz,
+          zoneName: room.name,
+          isOutdoor: true,
+          seed: 521 + idx * 11,
+        })
+      }
+    }
+  }
+
+  for (let i = 0; i < anatomy.rooms.length; i++) {
+    stageRoom(anatomy.rooms[i]!, i)
+  }
+
+  // 2. Exterior Site Landscaping (Foundation Bushes, Privacy Hedges, Ornamental & Shade Trees)
+  if (includeExteriorLandscaping && anatomy.footprintBounds) {
+    const b = anatomy.footprintBounds
+    const spanX = Math.max(4, b.maxX - b.minX)
+    const spanZ = Math.max(4, b.maxZ - b.minZ)
+    const centerX = (b.minX + b.maxX) / 2
+    const centerZ = (b.minZ + b.maxZ) / 2
+
+    // Foundation bushes along front/south (maxZ + 0.95m) avoiding doors
+    const bushStep = 2.1
+    const bushCount = Math.min(8, Math.max(2, Math.floor(spanX / bushStep)))
+    for (let i = 0; i < bushCount; i++) {
+      const bx = b.minX + 0.9 + ((spanX - 1.8) * i) / Math.max(1, bushCount - 1)
+      const bz = b.maxZ + 1.05
+      if (isDoorBlocked(bx, bz, 1.35)) continue
+      addPlant({
+        levelId: targetLevelId,
+        kind: i % 2 === 0 ? 'bush-boxwood-round' : 'bush-flowering-hydrangea',
+        x: bx,
+        z: bz,
+        zoneName: 'Front Foundation Bed',
+        isOutdoor: true,
+        maturity: 'mature',
+        seed: 701 + i * 29,
+      })
+    }
+
+    // Privacy hedge row along rear/north boundary (minZ - 2.4m)
+    const hedgeCount = Math.min(5, Math.max(2, Math.floor(spanX / 2.6)))
+    for (let i = 0; i < hedgeCount; i++) {
+      const hx = b.minX + 1.2 + ((spanX - 2.4) * i) / Math.max(1, hedgeCount - 1)
+      const hz = b.minZ - 2.5
+      addPlant({
+        levelId: targetLevelId,
+        kind: 'bush-hedge-row',
+        x: hx,
+        z: hz,
+        rotation: 0,
+        zoneName: 'Rear Privacy Border',
+        isOutdoor: true,
+        maturity: 'mature',
+        seed: 811 + i * 31,
+      })
+    }
+
+    // Shade & ornamental trees positioned safely outside foundation clearance (>= 3.4m for large trees)
+    const treeCandidates: Array<{ kind: string; x: number; z: number; zone: string; seed: number }> = [
+      { kind: 'tree-oak-deciduous', x: b.minX - 4.2, z: b.maxZ + 3.8, zone: 'Front Yard', seed: 901 },
+      { kind: 'tree-maple-japanese', x: b.maxX + 2.4, z: b.maxZ + 2.6, zone: 'Front Accent', seed: 907 },
+      { kind: 'tree-pine-evergreen', x: b.minX - 4.0, z: b.minZ - 4.0, zone: 'Rear Windbreak', seed: 919 },
+      { kind: 'tree-cypress-columnar', x: b.maxX + 2.0, z: centerZ, zone: 'Side Screening', seed: 929 },
+      { kind: 'tree-oak-deciduous', x: b.maxX + 4.4, z: b.minZ - 4.0, zone: 'Backyard Shade', seed: 941 },
+    ]
+    for (const tc of treeCandidates) {
+      const spec = getFurnishingSpec(tc.kind)
+      const minClear = spec?.minFoundationClearanceM ?? 3.0
+      const dist = anatomy.walls.length > 0 ? minDistanceToExteriorWallM(tc.x, tc.z, anatomy.walls) : minClear + 1
+      if (dist >= minClear - 0.05) {
+        addPlant({
+          levelId: targetLevelId,
+          kind: tc.kind,
+          x: tc.x,
+          z: tc.z,
+          zoneName: tc.zone,
+          isOutdoor: true,
+          maturity: 'mature',
+          seed: tc.seed,
+        })
+      }
+    }
+
+    // Ornamental grasses flanking side yard
+    if (spanZ >= 4) {
+      addPlant({
+        levelId: targetLevelId,
+        kind: 'plant-ornamental-grass',
+        x: b.minX - 1.25,
+        z: centerZ,
+        zoneName: 'Side Garden',
+        isOutdoor: true,
+        seed: 953,
+      })
+    }
+  }
+
+  const totalPlaced = furnitureItems + electronicsItems + indoorPlants + outdoorPlants
+  return {
+    summary: `Staged ${roomsStaged} room(s) and exterior landscape (${palette.label}, ${season}): ${furnitureItems} furniture/decor, ${electronicsItems} TV/audio/computer, ${indoorPlants} indoor plants, ${outdoorPlants} outdoor trees & bushes (${totalPlaced} total).`,
+    deleteIds,
+    create,
+    counts: {
+      furnitureItems,
+      electronicsItems,
+      indoorPlants,
+      outdoorPlants,
+      roomsStaged,
+    },
+  }
+}

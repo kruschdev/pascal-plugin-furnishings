@@ -1,0 +1,411 @@
+/**
+ * Spatial Anatomy Adapter (`src/furnishings/geometry.ts`).
+ *
+ * Consumes `@kruschdev/pascal-mep-kernel/anatomy` (`compileBuildingAnatomy`) to extract:
+ * - Room polygons, centroids, areas, bounding boxes, and multilingual `RoomStagingKind` classification
+ * - Interior & exterior walls, solid wall segments (avoiding door/window openings), and door swing clearance zones
+ * - Electrical receptacles (`electrical:device`) for plug-in AV/workstation outlet proximity coordination
+ * - Building outer footprint bounds and exterior yard perimeter / foundation planting zones
+ *
+ * Pure framework-free TypeScript: zero `three`, `react`, `@pascal-app/*`, or `next` imports.
+ */
+
+import {
+  type CanonicalWall,
+  type TaggedOpeningPrism,
+  belongsToLevel,
+  compileBuildingAnatomy,
+  distancePointToSegment2D,
+  isPointEnclosedByWalls,
+  pointInPolygon2D,
+  polygonAreaAndCentroid,
+  polygonBounds2D,
+} from '@kruschdev/pascal-mep-kernel/anatomy'
+import {
+  SQM_TO_SQFT,
+  type SceneNodeLike,
+  type Vec2,
+  type XzBounds2D,
+  round2,
+  round3,
+} from './types'
+import type { RoomStagingKind } from './types'
+
+export type FurnishingRoomAnalysis = {
+  readonly id: string
+  readonly levelId: string | null
+  readonly name: string
+  readonly kind: RoomStagingKind
+  readonly polygon: readonly Vec2[]
+  readonly centroid: Vec2
+  readonly bounds: XzBounds2D
+  readonly widthM: number
+  readonly depthM: number
+  readonly areaSqm: number
+  readonly areaSqft: number
+  readonly isOutdoor: boolean
+}
+
+export type FurnishingWallAnalysis = {
+  readonly id: string
+  readonly levelId: string | null
+  readonly start: Vec2
+  readonly end: Vec2
+  readonly lengthM: number
+  readonly heightM: number
+  readonly thicknessM: number
+  readonly ux: number
+  readonly uz: number
+  readonly nx: number
+  readonly nz: number
+  readonly isExterior: boolean
+  readonly exteriorNormalSign: -1 | 0 | 1
+  readonly openingIntervals: readonly {
+    readonly kind: 'door' | 'window'
+    readonly startU: number
+    readonly endU: number
+  }[]
+}
+
+export type ElectricalOutletPoint = {
+  readonly id: string
+  readonly levelId: string | null
+  readonly x: number
+  readonly z: number
+}
+
+export type BuildingFurnishingsAnatomy = {
+  readonly levelIds: readonly string[]
+  readonly primaryLevelId: string | null
+  readonly rooms: readonly FurnishingRoomAnalysis[]
+  readonly walls: readonly FurnishingWallAnalysis[]
+  readonly doorPrisms: readonly TaggedOpeningPrism[]
+  readonly outlets: readonly ElectricalOutletPoint[]
+  readonly footprintBounds: XzBounds2D | null
+}
+
+/**
+ * Multilingual room name classifier for interior staging & exterior patios.
+ */
+export function classifyRoomStagingKind(name: string | undefined, category?: string): RoomStagingKind {
+  const text = `${name ?? ''} ${category ?? ''}`.toLowerCase()
+  if (/(theater|cinema|media|home\s*theater|screening|game\s*room|gaming)/.test(text)) return 'media'
+  if (/(living|salon|sejour|séjour|family|lounge|great\s*room|den|sitting|wohnzimmer)/.test(text)) return 'living'
+  if (/(bed|chambre|master|primary|suite|guest\s*room|nursery|schlafzimmer|dormitorio)/.test(text)) return 'bedroom'
+  if (/(dining|salle\s*[àa]\s*manger|breakfast|nook|esszimmer|comedor)/.test(text)) return 'dining'
+  if (/(office|study|bureau|workspace|library|desk|arbeitszimmer|estudio)/.test(text)) return 'office'
+  if (/(patio|deck|terrace|terrasse|balcony|balcon|porch|veranda|lanai|pool\s*deck|loggia)/.test(text)) return 'patio'
+  if (/(yard|garden|jardin|lawn|courtyard|exterior|site|landscape)/.test(text)) return 'yard'
+  if (/(entry|foyer|mudroom|vestibule|entr[ée]e|lobby)/.test(text)) return 'entryway'
+  if (/(hall|corridor|couloir|passage|landing)/.test(text)) return 'hallway'
+  if (/(kitchen|cuisine|k[üu]che|cocina|pantry)/.test(text)) return 'kitchen'
+  if (/(bath|salle\s*de\s*bain|wc|toilet|powder|shower|ensuite|bad)/.test(text)) return 'bathroom'
+  if (/(garage|carport|workshop|utility|laundry|mechanical)/.test(text)) return 'garage'
+  return 'general'
+}
+
+export function extractBuildingFurnishingsAnatomy(
+  nodes: Readonly<Record<string, SceneNodeLike>>,
+  targetLevelId?: string | null,
+): BuildingFurnishingsAnatomy {
+  const anatomy = compileBuildingAnatomy(nodes)
+  const levelIds = targetLevelId
+    ? anatomy.levelIds.filter((id) => id === targetLevelId)
+    : anatomy.levelIds
+  const activeLevelIds = levelIds.length > 0 ? levelIds : anatomy.levelIds
+  const primaryLevelId = activeLevelIds[0] ?? null
+
+  const rooms: FurnishingRoomAnalysis[] = []
+  const walls: FurnishingWallAnalysis[] = []
+  const doorPrisms: TaggedOpeningPrism[] = []
+  const outlets: ElectricalOutletPoint[] = []
+
+  let minX = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let minZ = Number.POSITIVE_INFINITY
+  let maxZ = Number.NEGATIVE_INFINITY
+
+  const includeBounds = (b: XzBounds2D | null | undefined) => {
+    if (!b) return
+    if (b.minX < minX) minX = b.minX
+    if (b.maxX > maxX) maxX = b.maxX
+    if (b.minZ < minZ) minZ = b.minZ
+    if (b.maxZ > maxZ) maxZ = b.maxZ
+  }
+
+  for (const levelId of activeLevelIds) {
+    const levelWalls = anatomy.getWalls(levelId)
+    const fp = anatomy.getFootprint(levelId)
+    includeBounds(fp.bounds)
+
+    for (const prism of anatomy.getOpeningPrisms(levelId)) {
+      if (prism.kind === 'door') {
+        doorPrisms.push(prism)
+      }
+    }
+
+    for (const w of levelWalls) {
+      const dx = w.end[0] - w.start[0]
+      const dz = w.end[1] - w.start[1]
+      const len = Math.hypot(dx, dz)
+      if (len < 0.15) continue
+      const ux = dx / len
+      const uz = dz / len
+      const nx = -uz
+      const nz = ux
+      const midX = (w.start[0] + w.end[0]) / 2
+      const midZ = (w.start[1] + w.end[1]) / 2
+      const probeDist = Math.max(0.45, w.thicknessM + 0.35)
+      const posInside = isPointEnclosedByWalls(midX + nx * probeDist, midZ + nz * probeDist, levelWalls)
+      const negInside = isPointEnclosedByWalls(midX - nx * probeDist, midZ - nz * probeDist, levelWalls)
+      const isExterior = posInside !== negInside || (!posInside && !negInside)
+      const exteriorNormalSign: -1 | 0 | 1 = !posInside && negInside ? 1 : posInside && !negInside ? -1 : 0
+
+      walls.push({
+        id: w.id,
+        levelId,
+        start: w.start,
+        end: w.end,
+        lengthM: round3(len),
+        heightM: round3(w.heightM),
+        thicknessM: round3(w.thicknessM),
+        ux,
+        uz,
+        nx,
+        nz,
+        isExterior,
+        exteriorNormalSign,
+        openingIntervals: w.openings.map((o) => ({
+          kind: o.kind,
+          startU: round3(o.startU),
+          endU: round3(o.endU),
+        })),
+      })
+    }
+
+    // Collect explicit zone/room polygons first; fall back to base room polygons from kernel
+    const seenRoomIds = new Set<string>()
+    const hasExplicitZones = Object.values(nodes).some(
+      (n) => belongsToLevel(nodes, n, levelId) && n.visible !== false && (n.type === 'zone' || n.type === 'room'),
+    )
+    for (const node of Object.values(nodes)) {
+      if (!belongsToLevel(nodes, node, levelId)) continue
+      if (node.visible === false) continue
+      if (node.type === 'zone' || node.type === 'room' || node.type === 'slab') {
+        const poly = node.polygon
+        if (!Array.isArray(poly) || poly.length < 3) continue
+        if (node.type === 'slab' && hasExplicitZones) continue
+        const { areaSqM, centroid } = polygonAreaAndCentroid(poly)
+        if (areaSqM < 1.0) continue
+        const bounds = polygonBounds2D(poly)
+        if (!bounds) continue
+        const name = typeof node.name === 'string' && node.name.trim() ? node.name.trim() : `Room ${rooms.length + 1}`
+        const kind = classifyRoomStagingKind(name, typeof node.category === 'string' ? node.category : undefined)
+        const isOutdoor = kind === 'patio' || kind === 'yard'
+        seenRoomIds.add(node.id)
+        rooms.push({
+          id: node.id,
+          levelId,
+          name,
+          kind,
+          polygon: poly,
+          centroid: [round3(centroid[0]), round3(centroid[1])],
+          bounds,
+          widthM: round3(bounds.maxX - bounds.minX),
+          depthM: round3(bounds.maxZ - bounds.minZ),
+          areaSqm: round2(areaSqM),
+          areaSqft: round2(areaSqM * SQM_TO_SQFT),
+          isOutdoor,
+        })
+      }
+    }
+
+    if (rooms.filter((r) => r.levelId === levelId).length === 0) {
+      for (const baseRoom of fp.roomPolygons) {
+        if (seenRoomIds.has(baseRoom.id)) continue
+        const bounds = polygonBounds2D(baseRoom.polygon)
+        if (!bounds) continue
+        const { areaSqM, centroid } = polygonAreaAndCentroid(baseRoom.polygon)
+        if (areaSqM < 1.0) continue
+        const srcNode = nodes[baseRoom.id]
+        const name =
+          (typeof srcNode?.name === 'string' && srcNode.name.trim()) ||
+          `Level Space ${rooms.length + 1}`
+        const kind = classifyRoomStagingKind(name, typeof srcNode?.category === 'string' ? srcNode.category : undefined)
+        rooms.push({
+          id: baseRoom.id,
+          levelId,
+          name,
+          kind: kind === 'general' && areaSqM >= 14 ? 'living' : kind,
+          polygon: baseRoom.polygon,
+          centroid: [round3(centroid[0]), round3(centroid[1])],
+          bounds,
+          widthM: round3(bounds.maxX - bounds.minX),
+          depthM: round3(bounds.maxZ - bounds.minZ),
+          areaSqm: round2(areaSqM),
+          areaSqft: round2(areaSqM * SQM_TO_SQFT),
+          isOutdoor: kind === 'patio' || kind === 'yard',
+        })
+      }
+    }
+
+    // Extract electrical receptacles for outlet proximity checks
+    for (const node of Object.values(nodes)) {
+      if (!belongsToLevel(nodes, node, levelId)) continue
+      if (node.type === 'electrical:device') {
+        const devKind = String(node.deviceKind ?? node.kind ?? '').toLowerCase()
+        if (devKind.includes('receptacle') || devKind.includes('outlet') || devKind.includes('gfci') || devKind.includes('usb')) {
+          const pos = Array.isArray(node.position) ? node.position : null
+          if (pos && typeof pos[0] === 'number' && typeof pos[2] === 'number') {
+            outlets.push({
+              id: node.id,
+              levelId,
+              x: round3(pos[0]),
+              z: round3(pos[2]),
+            })
+          }
+        }
+      }
+    }
+  }
+
+  const footprintBounds: XzBounds2D | null =
+    Number.isFinite(minX) && Number.isFinite(maxX) && Number.isFinite(minZ) && Number.isFinite(maxZ)
+      ? { minX: round3(minX), maxX: round3(maxX), minZ: round3(minZ), maxZ: round3(maxZ) }
+      : rooms.length > 0
+        ? {
+            minX: round3(Math.min(...rooms.map((r) => r.bounds.minX))),
+            maxX: round3(Math.max(...rooms.map((r) => r.bounds.maxX))),
+            minZ: round3(Math.min(...rooms.map((r) => r.bounds.minZ))),
+            maxZ: round3(Math.max(...rooms.map((r) => r.bounds.maxZ))),
+          }
+        : null
+
+  return {
+    levelIds: activeLevelIds,
+    primaryLevelId,
+    rooms,
+    walls,
+    doorPrisms,
+    outlets,
+    footprintBounds,
+  }
+}
+
+/**
+ * Determine whether a 2D XZ point sits inside any enclosed interior room polygon.
+ */
+export function findContainingRoom(
+  x: number,
+  z: number,
+  rooms: readonly FurnishingRoomAnalysis[],
+): FurnishingRoomAnalysis | null {
+  for (const room of rooms) {
+    if (pointInPolygon2D(x, z, room.polygon)) {
+      return room
+    }
+  }
+  return null
+}
+
+/**
+ * Minimum horizontal distance from an XZ point to any exterior wall segment (foundation check).
+ */
+export function minDistanceToExteriorWallM(
+  x: number,
+  z: number,
+  walls: readonly FurnishingWallAnalysis[],
+): number {
+  let minD = Number.POSITIVE_INFINITY
+  for (const w of walls) {
+    if (!w.isExterior) continue
+    const d = distancePointToSegment2D(x, z, w.start[0], w.start[1], w.end[0], w.end[1])
+    if (d < minD) minD = d
+  }
+  return minD
+}
+
+/**
+ * Find the longest solid (opening-free) wall segment bordering a room for anchoring TVs, beds, or sofas.
+ */
+export function findBestSolidWallForRoom(
+  room: FurnishingRoomAnalysis,
+  walls: readonly FurnishingWallAnalysis[],
+): { wall: FurnishingWallAnalysis; midX: number; midZ: number; inwardNx: number; inwardNz: number; yawRad: number } | null {
+  let bestScore = -1
+  let best: {
+    wall: FurnishingWallAnalysis
+    midX: number
+    midZ: number
+    inwardNx: number
+    inwardNz: number
+    yawRad: number
+  } | null = null
+
+  for (const w of walls) {
+    if (room.levelId && w.levelId && w.levelId !== room.levelId) continue
+    const midX = (w.start[0] + w.end[0]) / 2
+    const midZ = (w.start[1] + w.end[1]) / 2
+    const distToCenter = distancePointToSegment2D(
+      room.centroid[0],
+      room.centroid[1],
+      w.start[0],
+      w.start[1],
+      w.end[0],
+      w.end[1],
+    )
+    const maxReach = Math.hypot(room.widthM, room.depthM) * 0.65
+    if (distToCenter > maxReach) continue
+
+    // Compute longest uninterrupted solid span on this wall
+    const intervals = [...w.openingIntervals].sort((a, b) => a.startU - b.startU)
+    let prevU = 0
+    let bestSpanLen = 0
+    let bestSpanMidU = w.lengthM / 2
+    for (const iv of intervals) {
+      const span = iv.startU - prevU
+      if (span > bestSpanLen) {
+        bestSpanLen = span
+        bestSpanMidU = prevU + span / 2
+      }
+      prevU = Math.max(prevU, iv.endU)
+    }
+    if (w.lengthM - prevU > bestSpanLen) {
+      bestSpanLen = w.lengthM - prevU
+      bestSpanMidU = prevU + (w.lengthM - prevU) / 2
+    }
+    if (bestSpanLen < 1.4) continue
+
+    // Orient inward normal toward room centroid
+    const toCenterX = room.centroid[0] - midX
+    const toCenterZ = room.centroid[1] - midZ
+    const dot = toCenterX * w.nx + toCenterZ * w.nz
+    const inwardNx = dot >= 0 ? w.nx : -w.nx
+    const inwardNz = dot >= 0 ? w.nz : -w.nz
+
+    // Verify a probe point 0.4m inside the wall lands inside this room
+    const px = w.start[0] + w.ux * bestSpanMidU + inwardNx * 0.4
+    const pz = w.start[1] + w.uz * bestSpanMidU + inwardNz * 0.4
+    if (!pointInPolygon2D(px, pz, room.polygon)) continue
+
+    // Prefer longer solid spans; slightly reward interior walls for TVs/beds
+    const score = bestSpanLen + (w.openingIntervals.length === 0 ? 0.5 : 0)
+    if (score > bestScore) {
+      bestScore = score
+      // Yaw so local +Z faces inward into the room
+      const yawRad = Math.atan2(inwardNx, inwardNz)
+      best = {
+        wall: w,
+        midX: round3(w.start[0] + w.ux * bestSpanMidU),
+        midZ: round3(w.start[1] + w.uz * bestSpanMidU),
+        inwardNx,
+        inwardNz,
+        yawRad: round3(yawRad),
+      }
+    }
+  }
+
+  return best
+}
+
+export type { CanonicalWall }

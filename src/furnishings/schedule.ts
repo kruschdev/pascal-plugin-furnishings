@@ -1,0 +1,390 @@
+/**
+ * FF&E Room Staging Schedule, Electronics Electrical-Load Handoff, Botanical Schedule &
+ * CSI Division 12 / 27 / 32 Priced BOM + Formula-Safe CSV Exports (`src/furnishings/schedule.ts`).
+ *
+ * Pure framework-free TypeScript: zero `three`, `react`, `@pascal-app/*`, or `next` imports.
+ */
+
+import { csvCell, getFurnishingSpec } from './catalog'
+import {
+  BUDGET_TIER_MULTIPLIER,
+  type BudgetTier,
+  DOMAIN_LABELS,
+  type FurnishingDomain,
+  type SceneNodeLike,
+  round2,
+} from './types'
+
+export type FurnishingScheduleRow = {
+  readonly nodeId: string
+  readonly nodeType: 'furnishings:item' | 'furnishings:electronics' | 'furnishings:plant'
+  readonly kind: string
+  readonly label: string
+  readonly domain: FurnishingDomain
+  readonly domainLabel: string
+  readonly csiDivision: string
+  readonly roomName: string
+  readonly finishSummary: string
+  readonly dimensionsLabel: string
+  readonly quantity: number
+  readonly unitPriceUsd: number
+  readonly extendedPriceUsd: number
+  readonly wattageW: number
+  readonly brand: string
+  readonly sku: string
+  readonly species?: string
+  readonly maturity?: string
+  readonly placement?: string
+  readonly notes: string
+}
+
+export type RoomStagingSummary = {
+  readonly roomName: string
+  readonly itemCount: number
+  readonly totalWattageW: number
+  readonly recommendedAmps120V: number
+  readonly subtotalUsd: number
+}
+
+export type ElectricalDemandCoordination = {
+  readonly totalPlugInWattageW: number
+  readonly estimatedAmps120V: number
+  readonly recommended15ACircuits: number
+  readonly byRoom: readonly {
+    readonly roomName: string
+    readonly wattageW: number
+    readonly amps120V: number
+    readonly deviceCount: number
+  }[]
+}
+
+export type FurnishingsSchedule = {
+  readonly stylePreset: string
+  readonly budgetTier: BudgetTier
+  readonly season: string
+  readonly totalItems: number
+  readonly totalUnits: number
+  readonly rows: readonly FurnishingScheduleRow[]
+  readonly rooms: readonly RoomStagingSummary[]
+  readonly electricalDemand: ElectricalDemandCoordination
+  readonly botanicalCount: number
+  readonly electronicsCount: number
+}
+
+export type FurnishingsBomLine = {
+  readonly csiDivision: string
+  readonly domain: FurnishingDomain
+  readonly domainLabel: string
+  readonly kind: string
+  readonly label: string
+  readonly sku: string
+  readonly brand: string
+  readonly quantity: number
+  readonly unitPriceUsd: number
+  readonly extendedUsd: number
+}
+
+export type FurnishingsBomResult = {
+  readonly lines: readonly FurnishingsBomLine[]
+  readonly itemCount: number
+  readonly subtotalUsd: number
+  readonly markupPct: number
+  readonly markupUsd: number
+  readonly salesTaxPct: number
+  readonly salesTaxUsd: number
+  readonly grandTotalUsd: number
+  readonly byCsiDivision: Readonly<Record<string, number>>
+}
+
+function safeNum(v: unknown, fallback = 0): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback
+}
+
+function resolveAssemblySettings(nodes: Readonly<Record<string, SceneNodeLike>>): {
+  stylePreset: string
+  budgetTier: BudgetTier
+  season: string
+} {
+  for (const n of Object.values(nodes)) {
+    if (n.type === 'furnishings:assembly') {
+      const tier = String(n.budgetTier ?? 'mid-tier')
+      return {
+        stylePreset: String(n.stylePreset ?? 'mid-century'),
+        budgetTier: tier === 'value' || tier === 'designer' ? tier : 'mid-tier',
+        season: String(n.season ?? 'summer'),
+      }
+    }
+  }
+  return { stylePreset: 'mid-century', budgetTier: 'mid-tier', season: 'summer' }
+}
+
+export function buildFurnishingsSchedule(
+  nodes: Readonly<Record<string, SceneNodeLike>>,
+): FurnishingsSchedule {
+  const settings = resolveAssemblySettings(nodes)
+  const tierMult = BUDGET_TIER_MULTIPLIER[settings.budgetTier]
+  const rows: FurnishingScheduleRow[] = []
+
+  let totalUnits = 0
+  let botanicalCount = 0
+  let electronicsCount = 0
+
+  for (const node of Object.values(nodes)) {
+    if (node.visible === false) continue
+    if (
+      node.type !== 'furnishings:item' &&
+      node.type !== 'furnishings:electronics' &&
+      node.type !== 'furnishings:plant'
+    ) {
+      continue
+    }
+    const kind = String(node.itemKind ?? node.plantKind ?? '')
+    const spec = getFurnishingSpec(kind)
+    const domain: FurnishingDomain = spec?.domain ?? (node.type === 'furnishings:plant' ? 'trees-plants' : node.type === 'furnishings:electronics' ? 'electronics-av' : 'seating')
+    const qty = Math.max(1, Math.round(safeNum(node.quantity, 1)))
+    const basePrice = spec?.estUnitPriceUsd ?? 250
+    const overridePrice =
+      typeof node.unitPriceOverrideUsd === 'number' && Number.isFinite(node.unitPriceOverrideUsd) && node.unitPriceOverrideUsd >= 0
+        ? node.unitPriceOverrideUsd
+        : null
+    const unitPriceUsd = round2(overridePrice !== null ? overridePrice : basePrice * tierMult)
+    const extendedPriceUsd = round2(unitPriceUsd * qty)
+    const wattageW = round2(safeNum(node.wattageW, spec?.wattageW ?? 0) * qty)
+    const roomName = String(node.roomName ?? node.zoneName ?? 'Unassigned')
+
+    const wM = safeNum(node.widthM, spec?.widthM ?? 0.8)
+    const dM = safeNum(node.depthM, spec?.depthM ?? 0.8)
+    const hM = safeNum(node.heightM, spec?.heightM ?? 0.8)
+
+    let finishSummary = ''
+    if (node.type === 'furnishings:plant') {
+      botanicalCount += qty
+      finishSummary = `${String(node.maturity ?? 'mature')} · ${String(node.season ?? settings.season)} · ${String(node.potStyle ?? 'none')}`
+    } else if (node.type === 'furnishings:electronics') {
+      electronicsCount += qty
+      const diag = typeof node.screenDiagonalIn === 'number' ? `${node.screenDiagonalIn}" · ` : ''
+      finishSummary = `${diag}${String(node.mountStyle ?? 'stand')} · ${String(node.finish ?? 'matte-black')}`
+    } else {
+      finishSummary = `${String(node.woodFinish ?? 'natural-oak')} / ${String(node.fabricFinish ?? 'warm-linen')}`
+    }
+
+    totalUnits += qty
+    rows.push({
+      nodeId: node.id,
+      nodeType: node.type,
+      kind,
+      label: typeof node.name === 'string' && node.name.trim() ? node.name.trim() : (spec?.label ?? kind),
+      domain,
+      domainLabel: DOMAIN_LABELS[domain],
+      csiDivision: spec?.csiDivision ?? '12 52 00',
+      roomName,
+      finishSummary,
+      dimensionsLabel: `${round2(wM)}×${round2(dM)}×${round2(hM)}m`,
+      quantity: qty,
+      unitPriceUsd,
+      extendedPriceUsd,
+      wattageW,
+      brand: typeof node.customBrand === 'string' && node.customBrand.trim() ? node.customBrand.trim() : 'Parametric Spec',
+      sku: typeof node.customSku === 'string' && node.customSku.trim() ? node.customSku.trim() : `FRN-${kind.toUpperCase()}`,
+      ...(node.type === 'furnishings:plant'
+        ? {
+            species: String(node.species ?? spec?.defaultSpecies ?? spec?.label ?? kind),
+            maturity: String(node.maturity ?? 'mature'),
+            placement: String(node.placement ?? spec?.defaultPlacement ?? 'in-ground'),
+          }
+        : {}),
+      notes: typeof node.notes === 'string' ? node.notes : '',
+    })
+  }
+
+  rows.sort((a, b) => a.roomName.localeCompare(b.roomName) || a.domain.localeCompare(b.domain) || a.label.localeCompare(b.label))
+
+  const roomMap = new Map<string, { itemCount: number; watts: number; subtotal: number; elecDevices: number }>()
+  for (const r of rows) {
+    const cur = roomMap.get(r.roomName) ?? { itemCount: 0, watts: 0, subtotal: 0, elecDevices: 0 }
+    cur.itemCount += r.quantity
+    cur.watts += r.wattageW
+    cur.subtotal += r.extendedPriceUsd
+    if (r.wattageW > 0) cur.elecDevices += r.quantity
+    roomMap.set(r.roomName, cur)
+  }
+
+  const rooms: RoomStagingSummary[] = [...roomMap.entries()]
+    .map(([roomName, agg]) => ({
+      roomName,
+      itemCount: agg.itemCount,
+      totalWattageW: round2(agg.watts),
+      recommendedAmps120V: round2(agg.watts / 120),
+      subtotalUsd: round2(agg.subtotal),
+    }))
+    .sort((a, b) => a.roomName.localeCompare(b.roomName))
+
+  const totalPlugInWattageW = round2(rows.reduce((s, r) => s + r.wattageW, 0))
+  const estimatedAmps120V = round2(totalPlugInWattageW / 120)
+  const electricalDemand: ElectricalDemandCoordination = {
+    totalPlugInWattageW,
+    estimatedAmps120V,
+    recommended15ACircuits: totalPlugInWattageW > 0 ? Math.max(1, Math.ceil(totalPlugInWattageW / 1440)) : 0,
+    byRoom: [...roomMap.entries()]
+      .filter(([, agg]) => agg.watts > 0)
+      .map(([roomName, agg]) => ({
+        roomName,
+        wattageW: round2(agg.watts),
+        amps120V: round2(agg.watts / 120),
+        deviceCount: agg.elecDevices,
+      }))
+      .sort((a, b) => b.wattageW - a.wattageW),
+  }
+
+  return {
+    stylePreset: settings.stylePreset,
+    budgetTier: settings.budgetTier,
+    season: settings.season,
+    totalItems: rows.length,
+    totalUnits,
+    rows,
+    rooms,
+    electricalDemand,
+    botanicalCount,
+    electronicsCount,
+  }
+}
+
+export function buildFurnishingsBom(
+  nodes: Readonly<Record<string, SceneNodeLike>>,
+  options: { markupPct?: number; salesTaxPct?: number; schedule?: FurnishingsSchedule } = {},
+): FurnishingsBomResult {
+  const schedule = options.schedule ?? buildFurnishingsSchedule(nodes)
+  const markupPct = Math.min(200, Math.max(0, safeNum(options.markupPct, 0)))
+  const salesTaxPct = Math.min(25, Math.max(0, safeNum(options.salesTaxPct, 0)))
+
+  const grouped = new Map<string, FurnishingsBomLine>()
+  for (const r of schedule.rows) {
+    const key = `${r.csiDivision}|${r.kind}|${r.sku}|${r.unitPriceUsd}`
+    const prev = grouped.get(key)
+    if (prev) {
+      const nextQty = prev.quantity + r.quantity
+      grouped.set(key, {
+        ...prev,
+        quantity: nextQty,
+        extendedUsd: round2(nextQty * prev.unitPriceUsd),
+      })
+    } else {
+      grouped.set(key, {
+        csiDivision: r.csiDivision,
+        domain: r.domain,
+        domainLabel: r.domainLabel,
+        kind: r.kind,
+        label: r.label,
+        sku: r.sku,
+        brand: r.brand,
+        quantity: r.quantity,
+        unitPriceUsd: r.unitPriceUsd,
+        extendedUsd: r.extendedPriceUsd,
+      })
+    }
+  }
+
+  const lines = [...grouped.values()].sort(
+    (a, b) => a.csiDivision.localeCompare(b.csiDivision) || a.label.localeCompare(b.label),
+  )
+
+  const byCsiDivision: Record<string, number> = {}
+  let subtotalUsd = 0
+  let itemCount = 0
+  for (const line of lines) {
+    subtotalUsd += line.extendedUsd
+    itemCount += line.quantity
+    byCsiDivision[line.csiDivision] = round2((byCsiDivision[line.csiDivision] ?? 0) + line.extendedUsd)
+  }
+  subtotalUsd = round2(subtotalUsd)
+  const markupUsd = round2(subtotalUsd * (markupPct / 100))
+  const preTax = subtotalUsd + markupUsd
+  const salesTaxUsd = round2(preTax * (salesTaxPct / 100))
+  const grandTotalUsd = round2(preTax + salesTaxUsd)
+
+  return {
+    lines,
+    itemCount,
+    subtotalUsd,
+    markupPct,
+    markupUsd,
+    salesTaxPct,
+    salesTaxUsd,
+    grandTotalUsd,
+    byCsiDivision,
+  }
+}
+
+export function formatFurnishingsScheduleCsv(schedule: FurnishingsSchedule): string {
+  const header = [
+    'Node ID',
+    'Room / Zone',
+    'CSI Division',
+    'Domain',
+    'Item',
+    'SKU',
+    'Brand',
+    'Finish / Spec',
+    'Dimensions',
+    'Qty',
+    'Wattage (W)',
+    'Unit Price ($)',
+    'Extended ($)',
+    'Notes',
+  ]
+  const lines = [header.map(csvCell).join(',')]
+  for (const r of schedule.rows) {
+    lines.push(
+      [
+        r.nodeId,
+        r.roomName,
+        r.csiDivision,
+        r.domainLabel,
+        r.label,
+        r.sku,
+        r.brand,
+        r.finishSummary,
+        r.dimensionsLabel,
+        r.quantity,
+        r.wattageW,
+        r.unitPriceUsd.toFixed(2),
+        r.extendedPriceUsd.toFixed(2),
+        r.notes,
+      ]
+        .map(csvCell)
+        .join(','),
+    )
+  }
+  return lines.join('\n')
+}
+
+export function formatFurnishingsBomCsv(bom: FurnishingsBomResult): string {
+  const header = ['CSI Division', 'Domain', 'SKU', 'Brand', 'Description', 'Qty', 'Unit Price ($)', 'Extended ($)']
+  const lines = [header.map(csvCell).join(',')]
+  for (const line of bom.lines) {
+    lines.push(
+      [
+        line.csiDivision,
+        line.domainLabel,
+        line.sku,
+        line.brand,
+        line.label,
+        line.quantity,
+        line.unitPriceUsd.toFixed(2),
+        line.extendedUsd.toFixed(2),
+      ]
+        .map(csvCell)
+        .join(','),
+    )
+  }
+  lines.push(['', '', '', '', 'Subtotal', bom.itemCount, '', bom.subtotalUsd.toFixed(2)].map(csvCell).join(','))
+  if (bom.markupUsd > 0) {
+    lines.push(['', '', '', '', `Markup (${bom.markupPct}%)`, '', '', bom.markupUsd.toFixed(2)].map(csvCell).join(','))
+  }
+  if (bom.salesTaxUsd > 0) {
+    lines.push(['', '', '', '', `Sales Tax (${bom.salesTaxPct}%)`, '', '', bom.salesTaxUsd.toFixed(2)].map(csvCell).join(','))
+  }
+  lines.push(['', '', '', '', 'Grand Total', '', '', bom.grandTotalUsd.toFixed(2)].map(csvCell).join(','))
+  return lines.join('\n')
+}
