@@ -16,10 +16,10 @@ import {
 } from '../furnishings'
 
 describe('Furnishings Catalog, Non-Cabinetry Invariant & BOM', () => {
-  test('catalog ships exactly 75 unique non-cabinetry items across all 7 domains', () => {
-    expect(FURNISHINGS_CATALOG.length).toBe(75)
+  test('catalog ships exactly 83 unique non-cabinetry items across all 7 domains', () => {
+    expect(FURNISHINGS_CATALOG.length).toBe(83)
     const uniqueKinds = new Set(FURNISHINGS_CATALOG.map((it) => it.kind))
-    expect(uniqueKinds.size).toBe(75)
+    expect(uniqueKinds.size).toBe(83)
 
     for (const domain of FURNISHING_DOMAINS) {
       expect(listFurnishingsByDomain(domain).length).toBeGreaterThanOrEqual(6)

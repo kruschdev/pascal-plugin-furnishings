@@ -317,6 +317,20 @@ export type RoomStagingKind =
   | 'garage'
   | 'general'
 
+export type FurnishingElectricalDemand = {
+  readonly required: boolean
+  readonly role: 'tv-media-outlet' | 'workstation-outlet' | 'av-outlet' | 'ceiling-projector-outlet' | 'hardwired-luminaire' | 'appliance-outlet'
+  readonly voltage: 120
+  readonly poles: 1
+  readonly breakerAmps: 15 | 20
+  readonly loadVa: number
+  readonly recessed?: boolean
+  readonly mountHeightM?: number
+  readonly fixtureStyle?: 'chandelier' | 'pendant' | 'recessed-can' | 'flush-drum' | 'wall-sconce' | 'track-light' | 'ceiling-fan' | 'exterior-sconce'
+  readonly dimmable?: boolean
+  readonly label: string
+}
+
 export type FurnishingCatalogItem = {
   readonly kind: string
   readonly nodeType: FurnishingNodeKind
@@ -335,6 +349,8 @@ export type FurnishingCatalogItem = {
   readonly isWallMounted?: boolean
   readonly isCeilingMounted?: boolean
   readonly isDeskTopItem?: boolean
+  readonly isHardwiredLight?: boolean
+  readonly fixtureStyle?: FurnishingElectricalDemand['fixtureStyle']
   readonly outdoorOnly?: boolean
   readonly indoorOnly?: boolean
   readonly minFoundationClearanceM?: number

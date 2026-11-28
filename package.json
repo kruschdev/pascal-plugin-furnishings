@@ -37,6 +37,8 @@
     "test": "bun test src",
     "check:render": "bun scripts/check-render-entry.ts",
     "export:cad": "bun scripts/export-cad-catalog.ts",
+    "render:cad-thumbs": "bun scripts/render-cad-thumbnails.ts",
+    "bench:homes": "bun scripts/bench-community-homes.ts",
     "check": "bun run check-types && bun test && bun run check:render && bun run build"
   },
   "dependencies": {

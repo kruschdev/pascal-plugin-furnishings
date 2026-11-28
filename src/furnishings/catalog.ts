@@ -8,7 +8,88 @@
  * Pure framework-free TypeScript: zero `three`, `react`, `@pascal-app/*`, or `next` imports.
  */
 
-import type { FurnishingCatalogItem, FurnishingDomain } from './types'
+import type { FurnishingCatalogItem, FurnishingDomain, FurnishingElectricalDemand } from './types'
+
+/**
+ * Derive standardized cross-trade `electricalDemand` metadata for `@kruschdev/pascal-plugin-electrical`
+ * so placing a TV, projector, workstation, AV rack, subwoofer, or hardwired light automatically
+ * provisions the matching recessed TV plug, workstation duplex, ceiling plug, or switched luminaire.
+ */
+export function buildFurnishingElectricalDemand(
+  spec: FurnishingCatalogItem,
+  opts?: { wattageW?: number; elevationM?: number },
+): FurnishingElectricalDemand | undefined {
+  const loadVa = Math.max(0, Math.round(opts?.wattageW ?? spec.wattageW))
+  if (spec.isHardwiredLight) {
+    return {
+      required: true,
+      role: 'hardwired-luminaire',
+      voltage: 120,
+      poles: 1,
+      breakerAmps: 15,
+      loadVa: Math.max(12, loadVa),
+      mountHeightM: opts?.elevationM ?? spec.defaultElevationM,
+      fixtureStyle: spec.fixtureStyle ?? 'flush-drum',
+      dimmable: spec.fixtureStyle !== 'exterior-sconce',
+      label: spec.label,
+    }
+  }
+  if (spec.kind === 'tv-oled-wall' || spec.kind === 'tv-oled-stand') {
+    const isWall = spec.kind === 'tv-oled-wall'
+    return {
+      required: true,
+      role: 'tv-media-outlet',
+      voltage: 120,
+      poles: 1,
+      breakerAmps: 15,
+      loadVa: Math.max(120, loadVa),
+      recessed: isWall,
+      mountHeightM: isWall ? Math.max(1.0, (opts?.elevationM ?? spec.defaultElevationM) + 0.18) : 0.42,
+      label: isWall ? 'TV Recessed Media Duplex Outlet' : 'TV Media Duplex Outlet',
+    }
+  }
+  if (spec.kind === 'projector-ceiling') {
+    return {
+      required: true,
+      role: 'ceiling-projector-outlet',
+      voltage: 120,
+      poles: 1,
+      breakerAmps: 15,
+      loadVa: Math.max(250, loadVa),
+      mountHeightM: opts?.elevationM ?? spec.defaultElevationM,
+      label: 'Ceiling Projector Duplex Outlet',
+    }
+  }
+  if (
+    spec.kind === 'desktop-pc-dual-monitor' ||
+    spec.kind === 'desktop-pc-ultrawide' ||
+    spec.kind === 'laptop-dock-setup'
+  ) {
+    return {
+      required: true,
+      role: 'workstation-outlet',
+      voltage: 120,
+      poles: 1,
+      breakerAmps: loadVa >= 450 ? 20 : 15,
+      loadVa: Math.max(180, loadVa),
+      mountHeightM: 0.42,
+      label: 'Workstation Computer Duplex Outlet',
+    }
+  }
+  if (spec.kind === 'av-receiver-rack' || spec.kind === 'subwoofer-powered') {
+    return {
+      required: true,
+      role: 'av-outlet',
+      voltage: 120,
+      poles: 1,
+      breakerAmps: 15,
+      loadVa: Math.max(180, loadVa),
+      mountHeightM: 0.42,
+      label: `${spec.label} Media Outlet`,
+    }
+  }
+  return undefined
+}
 
 export const FURNISHINGS_CATALOG: readonly FurnishingCatalogItem[] = [
   // =========================================================================
@@ -946,6 +1027,160 @@ export const FURNISHINGS_CATALOG: readonly FurnishingCatalogItem[] = [
     wattageW: 0,
     isDeskTopItem: true,
     tags: ['decor', 'vase', 'accent', 'tabletop'],
+  },
+  // Architectural & Decorative Hardwired Luminaires (coordinate automatically with krusch:electrical 3-way / 1-pole switches!)
+  {
+    kind: 'light-chandelier-modern',
+    nodeType: 'furnishings:item',
+    domain: 'soft-goods-decor',
+    swapGroup: 'ceiling-light',
+    label: 'Modern 6-Globe Architectural Chandelier',
+    description: 'Suspended sputnik/branched chandelier with warm dimmable opal glass globes for dining rooms and foyers.',
+    csiDivision: '26 51 00',
+    widthM: 0.86,
+    depthM: 0.86,
+    heightM: 0.62,
+    defaultElevationM: 2.1,
+    estUnitPriceUsd: 540,
+    wattageW: 48,
+    isCeilingMounted: true,
+    isHardwiredLight: true,
+    fixtureStyle: 'chandelier',
+    tags: ['light', 'chandelier', 'luminaire', 'dining', 'foyer', 'ceiling', 'dimmer'],
+  },
+  {
+    kind: 'light-pendant-island',
+    nodeType: 'furnishings:item',
+    domain: 'soft-goods-decor',
+    swapGroup: 'ceiling-light',
+    label: 'Suspended Dome Pendant Light',
+    description: 'Drop-rod architectural dome pendant luminaire for kitchen islands, breakfast nooks, and bar seating.',
+    csiDivision: '26 51 00',
+    widthM: 0.36,
+    depthM: 0.36,
+    heightM: 0.72,
+    defaultElevationM: 2.0,
+    estUnitPriceUsd: 210,
+    wattageW: 15,
+    isCeilingMounted: true,
+    isHardwiredLight: true,
+    fixtureStyle: 'pendant',
+    tags: ['light', 'pendant', 'luminaire', 'kitchen', 'dining', 'ceiling'],
+  },
+  {
+    kind: 'light-recessed-can-6in',
+    nodeType: 'furnishings:item',
+    domain: 'soft-goods-decor',
+    swapGroup: 'ceiling-light',
+    label: '6" Architectural Recessed LED Downlight',
+    description: 'Slim baffle-trim 6-inch dimmable LED recessed ceiling wafer/can light.',
+    csiDivision: '26 51 00',
+    widthM: 0.18,
+    depthM: 0.18,
+    heightM: 0.05,
+    defaultElevationM: 2.68,
+    estUnitPriceUsd: 42,
+    wattageW: 12,
+    isCeilingMounted: true,
+    isHardwiredLight: true,
+    fixtureStyle: 'recessed-can',
+    tags: ['light', 'recessed', 'can', 'downlight', 'led', 'ceiling'],
+  },
+  {
+    kind: 'light-flush-mount-drum',
+    nodeType: 'furnishings:item',
+    domain: 'soft-goods-decor',
+    swapGroup: 'ceiling-light',
+    label: 'Low-Profile Linen Drum Flush Mount Light',
+    description: 'Close-to-ceiling diffused drum luminaire for hallways, bedrooms, and closets.',
+    csiDivision: '26 51 00',
+    widthM: 0.42,
+    depthM: 0.42,
+    heightM: 0.16,
+    defaultElevationM: 2.58,
+    estUnitPriceUsd: 145,
+    wattageW: 24,
+    isCeilingMounted: true,
+    isHardwiredLight: true,
+    fixtureStyle: 'flush-drum',
+    tags: ['light', 'flush', 'drum', 'hallway', 'bedroom', 'ceiling'],
+  },
+  {
+    kind: 'light-wall-sconce',
+    nodeType: 'furnishings:item',
+    domain: 'soft-goods-decor',
+    swapGroup: 'wall-light',
+    label: 'Architectural Brass & Opal Wall Sconce',
+    description: 'Hardwired wall-mounted opal globe sconce for hallways, bedside reading, and accent walls.',
+    csiDivision: '26 51 00',
+    widthM: 0.16,
+    depthM: 0.2,
+    heightM: 0.36,
+    defaultElevationM: 1.72,
+    estUnitPriceUsd: 165,
+    wattageW: 10,
+    isWallMounted: true,
+    isHardwiredLight: true,
+    fixtureStyle: 'wall-sconce',
+    tags: ['light', 'sconce', 'wall', 'hallway', 'bedroom', 'accent'],
+  },
+  {
+    kind: 'light-track-spotlight',
+    nodeType: 'furnishings:item',
+    domain: 'soft-goods-decor',
+    swapGroup: 'ceiling-light',
+    label: '4-Head Linear LED Track Spotlight',
+    description: 'Ceiling-mounted directional 4-head gallery/studio track lighting rail.',
+    csiDivision: '26 51 00',
+    widthM: 1.18,
+    depthM: 0.16,
+    heightM: 0.18,
+    defaultElevationM: 2.56,
+    estUnitPriceUsd: 195,
+    wattageW: 36,
+    isCeilingMounted: true,
+    isHardwiredLight: true,
+    fixtureStyle: 'track-light',
+    tags: ['light', 'track', 'spotlight', 'office', 'studio', 'kitchen'],
+  },
+  {
+    kind: 'light-ceiling-fan-modern',
+    nodeType: 'furnishings:item',
+    domain: 'soft-goods-decor',
+    swapGroup: 'ceiling-light',
+    label: '52" Modern 3-Blade Ceiling Fan w/ LED',
+    description: 'DC-motor 3-blade wood-and-metal architectural ceiling fan with integrated warm LED luminaire.',
+    csiDivision: '26 51 00',
+    widthM: 1.32,
+    depthM: 1.32,
+    heightM: 0.36,
+    defaultElevationM: 2.4,
+    estUnitPriceUsd: 380,
+    wattageW: 55,
+    isCeilingMounted: true,
+    isHardwiredLight: true,
+    fixtureStyle: 'ceiling-fan',
+    tags: ['light', 'fan', 'ceiling-fan', 'living', 'bedroom', 'luminaire'],
+  },
+  {
+    kind: 'light-exterior-sconce',
+    nodeType: 'furnishings:item',
+    domain: 'soft-goods-decor',
+    swapGroup: 'wall-light',
+    label: 'Weatherproof Outdoor Architectural Wall Lantern',
+    description: 'Wet-rated dark-sky up/down architectural exterior entry & patio LED wall sconce.',
+    csiDivision: '26 56 00',
+    widthM: 0.16,
+    depthM: 0.18,
+    heightM: 0.38,
+    defaultElevationM: 1.85,
+    estUnitPriceUsd: 155,
+    wattageW: 16,
+    isWallMounted: true,
+    isHardwiredLight: true,
+    outdoorOnly: true,
+    fixtureStyle: 'exterior-sconce',
+    tags: ['light', 'exterior', 'outdoor', 'lantern', 'sconce', 'entry', 'patio'],
   },
 
   // =========================================================================

@@ -34,9 +34,16 @@ for (const part of FURNISHINGS_CAD_CATALOG) {
   const group = part.build()
   // Detach procedural DataTextures during headless Node/Bun GLB export (browser runtime renders them natively)
   group.traverse((obj) => {
-    const mesh = obj as { isMesh?: boolean; material?: { map?: unknown; needsUpdate?: boolean } }
+    const mesh = obj as {
+      isMesh?: boolean
+      material?: { map?: unknown; color?: { setHex: (hex: number) => void; getHex: () => number }; emissiveIntensity?: number; needsUpdate?: boolean }
+    }
     if (mesh.isMesh && mesh.material && 'map' in mesh.material && mesh.material.map) {
       mesh.material.map = null
+      // Preserve sleek dark-glass tone on OLED/monitor screens when DataTexture is detached
+      if (mesh.material.color && mesh.material.color.getHex() === 0xffffff && (mesh.material.emissiveIntensity ?? 0) > 0) {
+        mesh.material.color.setHex(0x162236)
+      }
       mesh.material.needsUpdate = true
     }
   })

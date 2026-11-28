@@ -1,7 +1,8 @@
 node_modules/
 dist/
 .agent/
-assets/cad/*.glb
+assets/
+*.tgz
 .DS_Store
 *.log
 .env

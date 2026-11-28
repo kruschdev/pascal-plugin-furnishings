@@ -100,7 +100,8 @@ function extractAuditedItems(nodes: Readonly<Record<string, SceneNodeLike>>): Au
       const scale = PLANT_MATURITY_SCALE[matKey] ?? 1.0
       const canopyR = safeNum(node.canopyRadiusM, (spec?.widthM ?? 1.0) / 2)
       widthM = canopyR * 2 * scale
-      depthM = canopyR * 2 * scale
+      const isLinearPlant = kind === 'bush-hedge-row' || kind === 'plant-succulent-trough'
+      depthM = isLinearPlant ? (spec?.depthM ?? 0.5) * scale : canopyR * 2 * scale
       heightM = safeNum(node.heightM, spec?.heightM ?? 1.2) * scale
     }
 
@@ -198,10 +199,11 @@ export function auditSceneFurnishings(
     }
   }
 
-  // 2. FRN-CLR-02: Door swing / egress pathway obstruction check (>= 0.914m / 36" clear)
+  // 2. FRN-CLR-02: Door swing / egress pathway obstruction check (>= 0.914m / 36" clear, same level only)
   for (const it of items) {
     if (it.isFloorCovering || it.isCeilingMounted || it.isDeskTopItem) continue
     for (const dp of anatomy.doorPrisms) {
+      if (it.node.parentId && dp.levelId && it.node.parentId !== dp.levelId) continue
       const expanded = {
         minX: dp.aabb.minX - 0.45,
         maxX: dp.aabb.maxX + 0.45,

@@ -10,7 +10,12 @@ import type { AgentContext, AgentOperations, SceneNodes } from '@pascal-app/core
 import { refuse } from '@pascal-app/core/agent-tools'
 import { type FurnishingAuditResult, auditSceneFurnishings } from './furnishings/audit'
 import { type FurnishingsAutoPopulateOptions, planFurnishingsAutoPopulate } from './furnishings/autopopulate'
-import { getFurnishingSpec, isSafeAssetBaseUrl, searchFurnishingsCatalog } from './furnishings/catalog'
+import {
+  buildFurnishingElectricalDemand,
+  getFurnishingSpec,
+  isSafeAssetBaseUrl,
+  searchFurnishingsCatalog,
+} from './furnishings/catalog'
 import {
   type FurnishingsBomResult,
   type FurnishingsSchedule,
@@ -172,6 +177,9 @@ export const furnishingsAgentOperations = {
     const name = typeof input.name === 'string' && input.name.trim() ? input.name.trim() : spec.label
     const pos = Array.isArray(input.position) ? input.position : [0, spec.defaultElevationM, 0]
 
+    const posY = round3(Number(pos[1] ?? spec.defaultElevationM))
+    const electricalDemand = buildFurnishingElectricalDemand(spec, { elevationM: posY })
+
     const node = {
       object: 'node',
       id,
@@ -181,7 +189,7 @@ export const furnishingsAgentOperations = {
       visible: true,
       metadata: {},
       itemKind: spec.kind,
-      position: [round3(Number(pos[0] ?? 0)), round3(Number(pos[1] ?? spec.defaultElevationM)), round3(Number(pos[2] ?? 0))],
+      position: [round3(Number(pos[0] ?? 0)), posY, round3(Number(pos[2] ?? 0))],
       rotation: round3(typeof input.rotation === 'number' && Number.isFinite(input.rotation) ? input.rotation : 0),
       roomName,
       stylePreset,
@@ -192,6 +200,7 @@ export const furnishingsAgentOperations = {
       depthM: typeof input.depthM === 'number' && Number.isFinite(input.depthM) ? round3(input.depthM) : spec.depthM,
       heightM: typeof input.heightM === 'number' && Number.isFinite(input.heightM) ? round3(input.heightM) : spec.heightM,
       quantity: typeof input.quantity === 'number' && input.quantity >= 1 ? Math.round(input.quantity) : 1,
+      ...(electricalDemand ? { electricalDemand } : {}),
       ...(typeof input.unitPriceOverrideUsd === 'number' && Number.isFinite(input.unitPriceOverrideUsd)
         ? { unitPriceOverrideUsd: input.unitPriceOverrideUsd }
         : {}),
@@ -230,6 +239,9 @@ export const furnishingsAgentOperations = {
     const wattageW =
       typeof input.wattageW === 'number' && Number.isFinite(input.wattageW) ? input.wattageW : spec.wattageW
 
+    const posY = round3(Number(pos[1] ?? spec.defaultElevationM))
+    const electricalDemand = buildFurnishingElectricalDemand(spec, { wattageW, elevationM: posY })
+
     const node = {
       object: 'node',
       id,
@@ -239,7 +251,7 @@ export const furnishingsAgentOperations = {
       visible: true,
       metadata: {},
       itemKind: spec.kind,
-      position: [round3(Number(pos[0] ?? 0)), round3(Number(pos[1] ?? spec.defaultElevationM)), round3(Number(pos[2] ?? 0))],
+      position: [round3(Number(pos[0] ?? 0)), posY, round3(Number(pos[2] ?? 0))],
       rotation: round3(typeof input.rotation === 'number' && Number.isFinite(input.rotation) ? input.rotation : 0),
       roomName,
       screenDiagonalIn:
@@ -255,6 +267,7 @@ export const furnishingsAgentOperations = {
       channelRole: input.channelRole ?? spec.defaultChannelRole ?? 'display',
       screenState: input.screenState ?? 'ambient',
       quantity: typeof input.quantity === 'number' && input.quantity >= 1 ? Math.round(input.quantity) : 1,
+      ...(electricalDemand ? { electricalDemand } : {}),
       ...(typeof input.unitPriceOverrideUsd === 'number' && Number.isFinite(input.unitPriceOverrideUsd)
         ? { unitPriceOverrideUsd: input.unitPriceOverrideUsd }
         : {}),

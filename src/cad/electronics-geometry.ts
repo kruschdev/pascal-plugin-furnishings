@@ -241,14 +241,14 @@ export function buildElectronicsCad(params: ElectronicsCadParams): Group {
       addBox(g, 0.065, 0.028, 0.11, w * 0.14, 0.016, d * 0.24, chassis)
 
       if (params.kind === 'desktop-pc-dual-monitor') {
-        // Dual 27" monitors angled inward slightly + mid-tower PC on right
-        for (const [mx, yaw] of [[-0.36, 0.12], [0.24, -0.14]] as const) {
+        // Dual 27" monitors angled inward slightly + mid-tower PC cleanly spaced on right
+        for (const [mx, yaw] of [[-0.44, 0.12], [0.12, -0.12]] as const) {
           addCyl(g, 0.018, 0.022, 0.28, mx, 0.14, -d * 0.26, silver, 10)
-          addBox(g, 0.6, 0.35, 0.024, mx, 0.34, -d * 0.22, chassis, 0, yaw)
-          addBox(g, 0.58, 0.33, 0.008, mx, 0.34, -d * 0.205, codeScreen, 0, yaw)
+          addBox(g, 0.54, 0.33, 0.024, mx, 0.34, -d * 0.22, chassis, 0, yaw)
+          addBox(g, 0.52, 0.31, 0.008, mx, 0.34, -d * 0.205, codeScreen, 0, yaw)
         }
-        // Tempered-glass mid-tower PC case on +X side
-        const pcX = w / 2 - 0.12
+        // Tempered-glass mid-tower PC case on +X side with clear air gap from right monitor
+        const pcX = w / 2 - 0.11
         addBox(g, 0.22, 0.46, 0.44, pcX, 0.23, -0.02, chassis)
         addBox(g, 0.008, 0.4, 0.38, pcX - 0.112, 0.23, -0.02, pool.glass('#38bdf8', 0.25))
         // Subtle front fan LED rings

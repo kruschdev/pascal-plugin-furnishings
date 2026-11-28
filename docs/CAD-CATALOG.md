@@ -1,6 +1,6 @@
-# 75-Model Procedural MIT 3D CAD Catalog (`@kruschdev/pascal-plugin-furnishings`)
+# 83-Model Procedural MIT 3D CAD Catalog (`@kruschdev/pascal-plugin-furnishings`)
 
-Generated via `bun run export:cad` from `src/cad/` into `assets/cad/*.glb` (0 NaN vertices, grounded at `y = 0`, fresh per-build PBR materials, strict non-cabinetry scope).
+Generated via `bun run export:cad` from `src/cad/` into `assets/cad/*.glb` (0 NaN vertices, grounded at `y = 0`, fresh per-build PBR materials, strict non-cabinetry scope) and visually verified via `bun run render:cad-thumbs` (`assets/cad-furnishings-catalog.png`).
 
 ## Seating (12 models)
 
@@ -53,10 +53,10 @@ Generated via `bun run export:cad` from `src/cad/` into `assets/cad/*.glb` (0 Na
 
 | Kind ID | Label | Dimensions (W×D×H m) | CSI | Est. USD | Wattage | GLB Size |
 |---|---|---|---|---|---|---|
-| `tv-oled-wall` | Wall-Mounted 65" 4K OLED TV | 1.45×0.06×0.83 | 27 41 00 | $1899 | 165W | 8.1 KB |
-| `tv-oled-stand` | Tabletop 55" 4K OLED TV on Stand | 1.23×0.24×0.76 | 27 41 00 | $1399 | 135W | 7.8 KB |
+| `tv-oled-wall` | Wall-Mounted 65" 4K OLED TV | 1.45×0.06×0.83 | 27 41 00 | $1899 | 165W | 8.2 KB |
+| `tv-oled-stand` | Tabletop 55" 4K OLED TV on Stand | 1.23×0.24×0.76 | 27 41 00 | $1399 | 135W | 7.9 KB |
 | `projector-ceiling` | 4K Laser Ceiling Projector | 0.44×0.38×0.32 | 27 41 00 | $2499 | 320W | 16.7 KB |
-| `projector-screen` | 120" Fixed-Frame Projection Screen | 2.74×0.05×1.58 | 27 41 00 | $790 | 0W | 4.2 KB |
+| `projector-screen` | 120" Fixed-Frame Projection Screen | 2.74×0.05×1.58 | 27 41 00 | $790 | 0W | 4.3 KB |
 | `soundbar-dolby` | Dolby Atmos Soundbar | 1.14×0.12×0.08 | 27 41 00 | $899 | 60W | 6.1 KB |
 | `speaker-tower` | Floorstanding Hi-Fi Tower Speaker | 0.28×0.34×1.06 | 27 41 00 | $750 | 150W | 72.2 KB |
 | `speaker-bookshelf` | Bookshelf Studio Monitor Speaker | 0.22×0.26×0.36 | 27 41 00 | $340 | 80W | 37.3 KB |
@@ -64,11 +64,11 @@ Generated via `bun run export:cad` from `src/cad/` into `assets/cad/*.glb` (0 Na
 | `subwoofer-powered` | 12" Powered Home Theater Subwoofer | 0.4×0.42×0.42 | 27 41 00 | $649 | 300W | 31.9 KB |
 | `av-receiver-rack` | 9.2ch AV Receiver & Media Stack | 0.44×0.38×0.34 | 27 41 00 | $1199 | 480W | 15.2 KB |
 | `turntable-hifi` | Belt-Drive Hi-Fi Turntable | 0.44×0.36×0.14 | 27 41 00 | $549 | 15W | 21.8 KB |
-| `desktop-pc-dual-monitor` | Dual-27" Desktop PC Workstation | 1.38×0.58×0.54 | 27 41 00 | $2450 | 520W | 48.1 KB |
+| `desktop-pc-dual-monitor` | Dual-27" Desktop PC Workstation | 1.38×0.58×0.54 | 27 41 00 | $2450 | 520W | 48.2 KB |
 | `desktop-pc-ultrawide` | 49" Curved Ultrawide Workstation | 1.24×0.54×0.52 | 27 41 00 | $2690 | 460W | 24.3 KB |
-| `laptop-dock-setup` | Laptop + 32" External Display Dock | 1.12×0.52×0.5 | 27 41 00 | $1680 | 140W | 19.2 KB |
+| `laptop-dock-setup` | Laptop + 32" External Display Dock | 1.12×0.52×0.5 | 27 41 00 | $1680 | 140W | 19.3 KB |
 
-## Rugs, Lamps & Decor (8 models)
+## Rugs, Lamps & Decor (16 models)
 
 | Kind ID | Label | Dimensions (W×D×H m) | CSI | Est. USD | Wattage | GLB Size |
 |---|---|---|---|---|---|---|
@@ -76,10 +76,18 @@ Generated via `bun run export:cad` from `src/cad/` into `assets/cad/*.glb` (0 Na
 | `area-rug-round` | 7 ft Round Braided Area Rug | 2.13×2.13×0.018 | 12 48 00 | $380 | 0W | 8.2 KB |
 | `floor-lamp-arc` | Arched Marble-Base Floor Lamp | 0.46×0.92×1.92 | 12 46 00 | $290 | 18W | 18.5 KB |
 | `table-lamp` | Ceramic Bedside / Table Lamp | 0.32×0.32×0.56 | 12 46 00 | $135 | 12W | 14.4 KB |
-| `wall-art-framed` | Large Framed Gallery Canvas | 1.2×0.05×0.86 | 12 12 00 | $280 | 0W | 4.0 KB |
+| `wall-art-framed` | Large Framed Gallery Canvas | 1.2×0.05×0.86 | 12 12 00 | $280 | 0W | 4.1 KB |
 | `floor-mirror` | Full-Length Arched Floor Mirror | 0.72×0.14×1.84 | 12 46 00 | $310 | 0W | 4.2 KB |
 | `curtain-drape` | Full-Height Pinch-Pleat Drapes | 2.1×0.16×2.52 | 12 22 00 | $240 | 0W | 26.7 KB |
 | `fireplace-mantel-decor` | Sculptural Vase & Books Vignette | 0.54×0.28×0.34 | 12 46 00 | $145 | 0W | 13.4 KB |
+| `light-chandelier-modern` | Modern 6-Globe Architectural Chandelier | 0.86×0.86×0.62 | 26 51 00 | $540 | 48W | 76.6 KB |
+| `light-pendant-island` | Suspended Dome Pendant Light | 0.36×0.36×0.72 | 26 51 00 | $210 | 15W | 20.4 KB |
+| `light-recessed-can-6in` | 6" Architectural Recessed LED Downlight | 0.18×0.18×0.05 | 26 51 00 | $42 | 12W | 11.8 KB |
+| `light-flush-mount-drum` | Low-Profile Linen Drum Flush Mount Light | 0.42×0.42×0.16 | 26 51 00 | $145 | 24W | 12.1 KB |
+| `light-wall-sconce` | Architectural Brass & Opal Wall Sconce | 0.16×0.2×0.36 | 26 51 00 | $165 | 10W | 17.3 KB |
+| `light-track-spotlight` | 4-Head Linear LED Track Spotlight | 1.18×0.16×0.18 | 26 51 00 | $195 | 36W | 33.9 KB |
+| `light-ceiling-fan-modern` | 52" Modern 3-Blade Ceiling Fan w/ LED | 1.32×1.32×0.36 | 26 51 00 | $380 | 55W | 24.6 KB |
+| `light-exterior-sconce` | Weatherproof Outdoor Architectural Wall Lantern | 0.16×0.18×0.38 | 26 56 00 | $155 | 16W | 7.7 KB |
 
 ## Outdoor & Patio (6 models)
 

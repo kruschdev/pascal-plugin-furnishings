@@ -14,7 +14,7 @@ import {
   type OrientedPrismY,
 } from '@kruschdev/pascal-mep-kernel'
 import { pointInPolygon2D } from '@kruschdev/pascal-mep-kernel/anatomy'
-import { getFurnishingSpec } from './catalog'
+import { buildFurnishingElectricalDemand, getFurnishingSpec } from './catalog'
 import {
   type FurnishingRoomAnalysis,
   extractBuildingFurnishingsAnatomy,
@@ -149,11 +149,28 @@ export function planFurnishingsAutoPopulate(
   // Track placed exact 3D oriented prisms to guarantee zero collisions
   const placedPrisms: Array<{ levelId: string; prism: OrientedPrismY }> = []
 
-  const isDoorBlocked = (x: number, z: number, padM = 0.65): boolean => {
+  const isDoorBlockedPoint = (levelId: string, x: number, z: number, padM = 0.65): boolean => {
     for (const dp of anatomy.doorPrisms) {
+      if (dp.levelId !== levelId) continue
       const cx = (dp.aabb.minX + dp.aabb.maxX) / 2
       const cz = (dp.aabb.minZ + dp.aabb.maxZ) / 2
       if (Math.hypot(x - cx, z - cz) < padM) return true
+    }
+    return false
+  }
+
+  const prismHitsDoorSwing = (levelId: string, prism: OrientedPrismY, marginM = 0.48): boolean => {
+    for (const dp of anatomy.doorPrisms) {
+      if (dp.levelId !== levelId) continue
+      const expanded = {
+        minX: dp.aabb.minX - marginM,
+        maxX: dp.aabb.maxX + marginM,
+        minY: 0,
+        maxY: 2.1,
+        minZ: dp.aabb.minZ - marginM,
+        maxZ: dp.aabb.maxZ + marginM,
+      }
+      if (orientedPrismIntersectsAabb3(prism, expanded)) return true
     }
     return false
   }
@@ -177,8 +194,7 @@ export function planFurnishingsAutoPopulate(
     const fd = round3(params.depthM ?? spec.depthM)
     const fh = round3(params.heightM ?? spec.heightM)
     const fy = round3(params.y ?? spec.defaultElevationM)
-    if (!spec.isFloorCovering && !spec.isDeskTopItem && !spec.isWallMounted && !params.ignoreCollision) {
-      if (isDoorBlocked(params.x, params.z, 0.72)) return
+    if (!spec.isFloorCovering && !spec.isDeskTopItem && !spec.isWallMounted && !spec.isCeilingMounted) {
       const candidatePrism = createOrientedPrismY({
         centerX: params.x,
         centerZ: params.z,
@@ -191,13 +207,17 @@ export function planFurnishingsAutoPopulate(
         yMin: fy,
         yMax: fy + fh,
       })
-      for (const placed of placedPrisms) {
-        if (placed.levelId !== params.levelId) continue
-        if (orientedPrismIntersectsAabb3(placed.prism, candidatePrism.aabb)) return
+      if (prismHitsDoorSwing(params.levelId, candidatePrism)) return
+      if (!params.ignoreCollision) {
+        for (const placed of placedPrisms) {
+          if (placed.levelId !== params.levelId) continue
+          if (orientedPrismIntersectsAabb3(placed.prism, candidatePrism.aabb)) return
+        }
+        placedPrisms.push({ levelId: params.levelId, prism: candidatePrism })
       }
-      placedPrisms.push({ levelId: params.levelId, prism: candidatePrism })
     }
     furnitureItems += 1
+    const electricalDemand = buildFurnishingElectricalDemand(spec, { elevationM: fy })
     create.push({
       parentId: params.levelId,
       node: {
@@ -209,17 +229,18 @@ export function planFurnishingsAutoPopulate(
         visible: true,
         metadata: {},
         itemKind: spec.kind,
-        position: [round3(params.x), round3(params.y ?? spec.defaultElevationM), round3(params.z)],
+        position: [round3(params.x), fy, round3(params.z)],
         rotation: round3(params.rotation),
         roomName: params.roomName,
         stylePreset,
         woodFinish: palette.woodFinish,
         fabricFinish: palette.fabricFinish,
         metalFinish: palette.metalFinish,
-        widthM: round3(params.widthM ?? spec.widthM),
-        depthM: round3(params.depthM ?? spec.depthM),
-        heightM: round3(params.heightM ?? spec.heightM),
+        widthM: fw,
+        depthM: fd,
+        heightM: fh,
         quantity: 1,
+        ...(electricalDemand ? { electricalDemand } : {}),
         notes: '',
       },
     })
@@ -240,6 +261,8 @@ export function planFurnishingsAutoPopulate(
     const spec = getFurnishingSpec(params.kind)
     if (!spec) return
     electronicsItems += 1
+    const ey = round3(params.y ?? spec.defaultElevationM)
+    const electricalDemand = buildFurnishingElectricalDemand(spec, { wattageW: spec.wattageW, elevationM: ey })
     create.push({
       parentId: params.levelId,
       node: {
@@ -251,7 +274,7 @@ export function planFurnishingsAutoPopulate(
         visible: true,
         metadata: {},
         itemKind: spec.kind,
-        position: [round3(params.x), round3(params.y ?? spec.defaultElevationM), round3(params.z)],
+        position: [round3(params.x), ey, round3(params.z)],
         rotation: round3(params.rotation),
         roomName: params.roomName,
         screenDiagonalIn: params.screenDiagonalIn ?? spec.defaultScreenDiagonalIn ?? 65,
@@ -264,6 +287,7 @@ export function planFurnishingsAutoPopulate(
         channelRole: params.channelRole ?? spec.defaultChannelRole ?? 'display',
         screenState: params.screenState ?? 'ambient',
         quantity: 1,
+        ...(electricalDemand ? { electricalDemand } : {}),
         notes: '',
       },
     })
@@ -282,6 +306,20 @@ export function planFurnishingsAutoPopulate(
   }) => {
     const spec = getFurnishingSpec(params.kind)
     if (!spec) return
+    const rot = params.rotation ?? 0
+    const plantPrism = createOrientedPrismY({
+      centerX: params.x,
+      centerZ: params.z,
+      cos: Math.cos(rot),
+      sin: Math.sin(rot),
+      lxMin: -spec.widthM / 2,
+      lxMax: spec.widthM / 2,
+      lzMin: -spec.depthM / 2,
+      lzMax: spec.depthM / 2,
+      yMin: 0,
+      yMax: spec.heightM,
+    })
+    if (prismHitsDoorSwing(params.levelId, plantPrism)) return
     if (params.isOutdoor) outdoorPlants += 1
     else indoorPlants += 1
     create.push({
@@ -833,7 +871,7 @@ export function planFurnishingsAutoPopulate(
     for (let i = 0; i < bushCount; i++) {
       const bx = b.minX + 0.9 + ((spanX - 1.8) * i) / Math.max(1, bushCount - 1)
       const bz = b.maxZ + 1.05
-      if (isDoorBlocked(bx, bz, 1.35)) continue
+      if (isDoorBlockedPoint(targetLevelId, bx, bz, 1.35)) continue
       addPlant({
         levelId: targetLevelId,
         kind: i % 2 === 0 ? 'bush-boxwood-round' : 'bush-flowering-hydrangea',

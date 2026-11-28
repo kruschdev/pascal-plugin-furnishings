@@ -589,6 +589,101 @@ export function buildFurnitureCad(params: FurnitureCadParams): Group {
     }
 
     // =====================================================================
+    // ARCHITECTURAL & DECORATIVE HARDWIRED LIGHT FIXTURES (8)
+    // =====================================================================
+    case 'light-chandelier-modern': {
+      const globeMat = pool.make({ color: '#fff8eb', roughness: 0.22, emissive: '#ffdf9e', emissiveIntensity: 0.85 })
+      addCyl(g, 0.08, 0.08, 0.03, 0, h - 0.015, 0, metal, 16)
+      addCyl(g, 0.014, 0.014, h * 0.62, 0, h * 0.68, 0, metal, 10)
+      addCyl(g, 0.04, 0.04, 0.06, 0, h * 0.34, 0, metal, 12)
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2
+        const armLen = w * 0.42
+        const arm = new Mesh(new BoxGeometry(0.016, 0.016, armLen), metal)
+        arm.position.set(Math.sin(a) * armLen * 0.5, h * 0.34 + (i % 2 === 0 ? 0.04 : -0.04), Math.cos(a) * armLen * 0.5)
+        arm.rotation.y = a
+        g.add(arm)
+        const globe = new Mesh(new SphereGeometry(0.075, 14, 12), globeMat)
+        globe.position.set(Math.sin(a) * armLen, h * 0.34 + (i % 2 === 0 ? 0.06 : -0.02), Math.cos(a) * armLen)
+        g.add(globe)
+      }
+      return g
+    }
+
+    case 'light-pendant-island': {
+      const bulbMat = pool.make({ color: '#fff8eb', roughness: 0.2, emissive: '#ffdf9e', emissiveIntensity: 0.9 })
+      addCyl(g, 0.06, 0.06, 0.025, 0, h - 0.012, 0, metal, 14)
+      addCyl(g, 0.01, 0.01, h * 0.65, 0, h * 0.66, 0, metal, 10)
+      addCyl(g, w * 0.14, w * 0.5, h * 0.3, 0, h * 0.2, 0, metal, 22)
+      const bulb = new Mesh(new SphereGeometry(w * 0.18, 12, 10), bulbMat)
+      bulb.position.set(0, h * 0.1, 0)
+      g.add(bulb)
+      return g
+    }
+
+    case 'light-recessed-can-6in': {
+      const lensMat = pool.make({ color: '#fffaf0', roughness: 0.25, emissive: '#ffe8b8', emissiveIntensity: 0.9 })
+      addCyl(g, w * 0.5, w * 0.5, 0.014, 0, h - 0.007, 0, pool.metal('white-powdercoat'), 22)
+      addCyl(g, w * 0.38, w * 0.38, 0.012, 0, h - 0.014, 0, lensMat, 20)
+      return g
+    }
+
+    case 'light-flush-mount-drum': {
+      const shadeMat = pool.make({ color: '#fbf6ec', roughness: 0.65, emissive: '#ffe4ad', emissiveIntensity: 0.65 })
+      addCyl(g, w * 0.42, w * 0.42, 0.02, 0, h - 0.01, 0, metal, 20)
+      addCyl(g, w * 0.5, w * 0.5, h - 0.02, 0, (h - 0.02) / 2, 0, shadeMat, 24)
+      return g
+    }
+
+    case 'light-wall-sconce': {
+      const globeMat = pool.make({ color: '#fff8eb', roughness: 0.22, emissive: '#ffdf9e', emissiveIntensity: 0.85 })
+      addCyl(g, 0.055, 0.055, 0.025, 0, h * 0.45, -d * 0.35, metal, 16, Math.PI / 2)
+      addCyl(g, 0.012, 0.012, h * 0.55, 0, h * 0.45, 0, metal, 10)
+      const globe = new Mesh(new SphereGeometry(w * 0.46, 14, 12), globeMat)
+      globe.position.set(0, h * 0.72, 0.02)
+      g.add(globe)
+      return g
+    }
+
+    case 'light-track-spotlight': {
+      const lensMat = pool.make({ color: '#fffaf0', roughness: 0.2, emissive: '#ffe8b8', emissiveIntensity: 0.9 })
+      addBox(g, w, 0.028, 0.045, 0, h - 0.014, 0, metal)
+      for (let i = 0; i < 4; i++) {
+        const tx = -w * 0.38 + (i * w * 0.76) / 3
+        addCyl(g, 0.036, 0.042, 0.11, tx, h - 0.09, 0.02, metal, 14, 0.45)
+        addCyl(g, 0.032, 0.032, 0.01, tx, h - 0.135, 0.045, lensMat, 12, 0.45)
+      }
+      return g
+    }
+
+    case 'light-ceiling-fan-modern': {
+      const lensMat = pool.make({ color: '#fff8eb', roughness: 0.25, emissive: '#ffe4ad', emissiveIntensity: 0.8 })
+      addCyl(g, 0.075, 0.075, 0.03, 0, h - 0.015, 0, metal, 16)
+      addCyl(g, 0.018, 0.018, h * 0.52, 0, h * 0.72, 0, metal, 12)
+      addCyl(g, 0.13, 0.13, 0.1, 0, h * 0.42, 0, metal, 20)
+      addCyl(g, 0.1, 0.09, 0.045, 0, h * 0.34, 0, lensMat, 18)
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2
+        const bladeLen = w * 0.44
+        const blade = new Mesh(new BoxGeometry(0.14, 0.016, bladeLen), wood)
+        blade.position.set(Math.sin(a) * (bladeLen * 0.5 + 0.08), h * 0.43, Math.cos(a) * (bladeLen * 0.5 + 0.08))
+        blade.rotation.y = a
+        blade.castShadow = true
+        g.add(blade)
+      }
+      return g
+    }
+
+    case 'light-exterior-sconce': {
+      const lensMat = pool.make({ color: '#fff7e0', roughness: 0.2, emissive: '#ffd27d', emissiveIntensity: 0.85 })
+      addBox(g, w * 0.75, h * 0.75, 0.03, 0, h * 0.5, -d * 0.38, metal)
+      addBox(g, w, h, d * 0.7, 0, h * 0.5, 0.01, metal)
+      addBox(g, w * 0.76, 0.02, d * 0.56, 0, h - 0.01, 0.01, lensMat)
+      addBox(g, w * 0.76, 0.02, d * 0.56, 0, 0.01, 0.01, lensMat)
+      return g
+    }
+
+    // =====================================================================
     // OUTDOOR & PATIO LIVING (6)
     // =====================================================================
     case 'patio-sofa-set': {

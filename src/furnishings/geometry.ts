@@ -74,12 +74,16 @@ export type ElectricalOutletPoint = {
   readonly z: number
 }
 
+export type LevelDoorPrism = TaggedOpeningPrism & {
+  readonly levelId: string
+}
+
 export type BuildingFurnishingsAnatomy = {
   readonly levelIds: readonly string[]
   readonly primaryLevelId: string | null
   readonly rooms: readonly FurnishingRoomAnalysis[]
   readonly walls: readonly FurnishingWallAnalysis[]
-  readonly doorPrisms: readonly TaggedOpeningPrism[]
+  readonly doorPrisms: readonly LevelDoorPrism[]
   readonly outlets: readonly ElectricalOutletPoint[]
   readonly footprintBounds: XzBounds2D | null
 }
@@ -117,7 +121,7 @@ export function extractBuildingFurnishingsAnatomy(
 
   const rooms: FurnishingRoomAnalysis[] = []
   const walls: FurnishingWallAnalysis[] = []
-  const doorPrisms: TaggedOpeningPrism[] = []
+  const doorPrisms: LevelDoorPrism[] = []
   const outlets: ElectricalOutletPoint[] = []
 
   let minX = Number.POSITIVE_INFINITY
@@ -140,7 +144,7 @@ export function extractBuildingFurnishingsAnatomy(
 
     for (const prism of anatomy.getOpeningPrisms(levelId)) {
       if (prism.kind === 'door') {
-        doorPrisms.push(prism)
+        doorPrisms.push({ ...prism, levelId })
       }
     }
 

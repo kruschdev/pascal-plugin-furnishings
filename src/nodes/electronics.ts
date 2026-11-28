@@ -49,6 +49,7 @@ export const FurnishingsElectronicsNode = BaseNode.extend({
     .string()
     .refine((v) => v.trim() === '' || isSafeAssetBaseUrl(v), 'Unsafe customGlbUrl')
     .optional(),
+  electricalDemand: z.record(z.string(), z.unknown()).optional(),
   notes: z.string().default(''),
 })
 
