@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-sky.svg)](./LICENSE)
 [![Pascal Plugin API v1](https://img.shields.io/badge/Pascal_Plugin_API-v1-38bdf8.svg)](https://github.com/pascalorg/editor)
 [![Kernel](https://img.shields.io/badge/Kernel-%40kruschdev%2Fpascal--mep--kernel-a78bfa.svg)](https://github.com/kruschdev/pascal-mep-kernel)
-[![3D CAD Models](https://img.shields.io/badge/MIT_3D_CAD_Models-83_.glb-22c55e.svg)](#all-7-covered-domains-83-non-cabinetry-items)
+[![3D CAD Models](https://img.shields.io/badge/MIT_3D_CAD_Models-86_.glb-22c55e.svg)](#all-7-covered-domains-86-non-cabinetry-items)
 
 An open-source, MIT-licensed **FF&E, Consumer Electronics/AV/Workstations, Architectural Lighting, Soft Goods, Outdoor Living, and Procedural Botanicals & Landscape Plants** plugin for [Pascal Editor](https://github.com/pascalorg/editor).
 
@@ -13,9 +13,9 @@ An open-source, MIT-licensed **FF&E, Consumer Electronics/AV/Workstations, Archi
 
 **[Watch Full 720p HD Narrated Walkthrough Video Recorded in Pascal Editor (`v0.1.0` Release Asset, 2m 35s)](https://github.com/kruschdev/pascal-plugin-furnishings/releases/download/v0.1.0/demo-walkthrough.mp4)**
 
-### All 83 Procedural MIT 3D CAD Models (Zero External Server Required)
+### All 86 Procedural MIT 3D CAD Models (Zero External Server Required)
 
-![83 Procedural Three.js CAD Models Contact Sheet for @kruschdev/pascal-plugin-furnishings](https://github.com/kruschdev/pascal-plugin-furnishings/releases/download/v0.1.0/cad-furnishings-catalog.png)
+![86 Procedural Three.js CAD Models Contact Sheet for @kruschdev/pascal-plugin-furnishings](https://github.com/kruschdev/pascal-plugin-furnishings/releases/download/v0.1.0/cad-furnishings-catalog.png)
 
 I built `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`) on top of [`@kruschdev/pascal-mep-kernel`](https://github.com/kruschdev/pascal-mep-kernel) to furnish complete interiors and exterior landscapes with zero external server required. Every item renders immediately via a clean-room procedural Three.js CAD engine (including organic branching trees, bushes, hedges, shrubs, grasses, potted houseplants, architectural chandeliers/pendants/sconces/ceiling fans/recessed cans/track lights, OLED TVs, Dolby soundbars, floorstanding speaker arrays, dual-monitor and ultrawide desktop PCs, sofas, tables, desks, beds, rugs, lamps, and patio living), with optional `customGlbUrl` overrides per item and full binary `.glb` export (`bun run export:cad`).
 
@@ -23,7 +23,7 @@ I built `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`
 
 **Live Electrical Coordination (`@kruschdev/pascal-plugin-electrical`):** Placing a wall-mounted OLED TV, ceiling projector, desktop PC workstation, AV rack, or hardwired architectural luminaire publishes standardized `electricalDemand` metadata so `@kruschdev/pascal-plugin-electrical` automatically provisions recessed behind-TV media outlets, 20A workstation duplexes, ceiling projector receptacles, and room-appropriate switched lighting (automatic paired 3-way switches for hallways, multi-entry rooms, and large open spaces; single-pole switches for small single-door rooms).
 
-## All 7 Covered Domains (83 Non-Cabinetry Items)
+## All 7 Covered Domains (86 Non-Cabinetry Items)
 
 | # | Domain | Count | Highlights | CSI Division |
 |---|---|---|---|---|
@@ -31,7 +31,7 @@ I built `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`
 | 2 | **Tables & Desks** | 11 | Rectangular & round dining tables, coffee table, side/end table, entryway console, electric dual-motor standing desk, executive desk, L-shaped corner desk, 2-drawer nightstand, bistro table, conference table | `12 51 00` / `12 52 00` |
 | 3 | **Beds & Freestanding Storage** | 9 | King/Queen/Twin platform beds, twin bunk bed, 6-drawer dresser, 5-tier open bookshelf, slatted media console, dining credenza/sideboard, freestanding wardrobe armoire | `12 52 00` |
 | 4 | **TVs, Audio & Computers** | 14 | 65"/77" wall & tabletop 4K OLED TVs, 4K laser ceiling projector, 120" projection screen, Dolby Atmos soundbar, floorstanding tower speakers, bookshelf monitors, center channel, 12" powered subwoofer, 9.2ch AV receiver rack, hi-fi turntable, dual-27" & 49" curved ultrawide desktop PC rigs, laptop + 32" dock setup | `27 41 00` |
-| 5 | **Rugs, Architectural Lights & Decor** | 16 | 8×10 rectangular & 7 ft round woven area rugs, arched floor lamp, ceramic table lamp, framed gallery art, full-length mirror, pinch-pleat drapes, decor vignette, **plus 8 hardwired architectural luminaires** (6-globe chandelier, island dome pendant, 6" recessed LED downlight, linen drum flush mount, brass/opal wall sconce, 4-head LED track spotlight, 52" modern ceiling fan w/ LED, weatherproof exterior wall lantern) | `12 48 00` / `26 51 00` |
+| 5 | **Rugs, Architectural Lights, Grates & Decor** | 19 | 8×10 rectangular & 7 ft round woven area rugs, arched floor lamp, ceramic table lamp, framed gallery art, full-length mirror, pinch-pleat drapes, decor vignette, **8 hardwired architectural luminaires**, **plus 3 architectural HVAC register grates & return grilles** (`vent-grate-floor-brass`, `vent-grate-wall-linear`, `vent-grille-return-flush`) that auto-duct in `@kruschdev/pascal-plugin-hvac` | `12 48 00` / `26 51 00` / `23 37 13` |
 | 6 | **Outdoor & Patio Living** | 6 | Teak patio sofa, slatted teak patio dining table, Adirondack chair, 10 ft octagonal patio umbrella, architectural gas fire pit table, poolside sun lounger | `12 93 00` |
 | 7 | **Trees, Bushes & Plants** | 15 | Red Oak shade tree, Japanese Red Maple, Pine/Spruce evergreen, Italian columnar cypress, Mediterranean fan palm, ornamental olive tree, trimmed boxwood globe bush, clipped privacy hedge, flowering hydrangea shrub, fountain ornamental grass, potted fiddle-leaf fig, potted monstera, tall snake plant, cascading Boston fern, modern raised succulent trough | `32 93 00` / `12 45 00` |
 
@@ -53,8 +53,8 @@ I built `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`
 |---|---|---|
 | `@kruschdev/pascal-plugin-furnishings` | Full Pascal Editor plugin, left-rail panel, 5-tab schedule view, live inspector, chat cards | Browser + `@pascal-app/editor` |
 | `@kruschdev/pascal-plugin-furnishings/render` | Read-only 3D/2D node renderer manifest (`furnishingsRenderPlugin`) | Zero `@pascal-app/editor` or `next` |
-| `@kruschdev/pascal-plugin-furnishings/furnishings` | Pure 83-item catalog, anatomy adapter, auto-furnisher, audit engine, schedule & CSI BOM + CSV | Zero React, Three.js, or `@pascal-app/*` |
-| `@kruschdev/pascal-plugin-furnishings/cad` | 83 procedural MIT Three.js CAD builders + per-build memoized PBR material pool | Zero React or `@pascal-app/*` |
+| `@kruschdev/pascal-plugin-furnishings/furnishings` | Pure 86-item catalog, anatomy adapter, auto-furnisher, audit engine, schedule & CSI BOM + CSV | Zero React, Three.js, or `@pascal-app/*` |
+| `@kruschdev/pascal-plugin-furnishings/cad` | 86 procedural MIT Three.js CAD builders + per-build memoized PBR material pool | Zero React or `@pascal-app/*` |
 | `@kruschdev/pascal-plugin-furnishings/agent-tools` | 8 pure Zod tool contracts for Pascal AI Chat & MCP | Zero React, Three.js, or `@pascal-app/editor` |
 | `@kruschdev/pascal-plugin-furnishings/agent-operations` | Pure headless scene operations returning `{ result, changes }` | Zero React, Three.js, or `@pascal-app/editor` |
 
@@ -63,7 +63,7 @@ I built `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`
 ```bash
 bun install
 bun run check        # tsc --noEmit + 30 bun tests + 5/5 entry boundary gates + production dist/ build
-bun run export:cad   # Export all 83 clean-room binary .glb models into assets/cad/
+bun run export:cad   # Export all 86 clean-room binary .glb models into assets/cad/
 ```
 
 ## License

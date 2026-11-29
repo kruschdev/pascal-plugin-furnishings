@@ -1,5 +1,5 @@
 /**
- * Complete 83-Model Procedural Furnishings, Lighting, Electronics & Botanicals CAD Catalog (`src/cad/catalog.ts`).
+ * Complete 86-Model Procedural Furnishings, Lighting, Architectural Grates, Electronics & Botanicals CAD Catalog (`src/cad/catalog.ts`).
  * Editor-free & React-free: powers both live Pascal 3D rendering and `bun run export:cad` (.glb).
  */
 

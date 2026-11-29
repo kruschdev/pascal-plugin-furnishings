@@ -6,7 +6,7 @@
 src/
 ├── furnishings/          # Layer 1: Pure framework-free TS (zero React, Three.js, @pascal-app/*)
 │   ├── types.ts          # Canonical enums, style presets, finish & botanical palettes
-│   ├── catalog.ts        # 83 curated non-cabinetry item specs across 7 domains + search/swap/CSV/URL guards
+│   ├── catalog.ts        # 86 curated non-cabinetry item specs across 7 domains + search/swap/CSV/URL guards
 │   ├── geometry.ts       # @kruschdev/pascal-mep-kernel/anatomy adapter (rooms, walls, doors, outlets, yard)
 │   ├── autopopulate.ts   # Room- & site-aware auto-furnisher + exterior landscaper
 │   ├── audit.ts          # 12-rule ergonomics, clearance, AV acoustics, electrical & botanical auditor
@@ -17,7 +17,7 @@ src/
 │   ├── furniture-geometry.ts   # 54 furniture, lighting, decor & outdoor patio procedural builders
 │   ├── electronics-geometry.ts # 14 TV, speaker, projector, AV rack & desktop/laptop PC builders
 │   ├── plants-geometry.ts      # 15 seeded organic tree, bush, hedge, grass & houseplant builders
-│   ├── catalog.ts        # 83-model FURNISHINGS_CAD_CATALOG + unified dispatcher
+│   ├── catalog.ts        # 86-model FURNISHINGS_CAD_CATALOG + unified dispatcher
 │   └── index.ts
 ├── nodes/                # Layer 3: Pascal Plugin API v1 NodeDefinitions (editor-free)
 │   ├── glb-hydration.ts  # Safe optional customGlbUrl loader (URL guard, LRU cache, isolated cloning)

@@ -36,8 +36,8 @@ function inspectGroup(group: ReturnType<typeof FURNISHINGS_CAD_CATALOG[number]['
 }
 
 describe('Procedural Three.js CAD Engine & Pascal Scene Nodes', () => {
-  test('all 83 CAD models build non-empty geometry with 0 NaN vertices and grounded bounds', () => {
-    expect(FURNISHINGS_CAD_CATALOG.length).toBe(83)
+  test('all 86 CAD models build non-empty geometry with 0 NaN vertices and grounded bounds', () => {
+    expect(FURNISHINGS_CAD_CATALOG.length).toBe(86)
     expect(FURNISHINGS_CAD_CATALOG.length).toBe(FURNISHINGS_CATALOG.length)
 
     for (const part of FURNISHINGS_CAD_CATALOG) {

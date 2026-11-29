@@ -24,7 +24,7 @@
 
 ## 4. Verification Gates
 - `bun run check-types` (`tsc --noEmit` with `strict: true`, `noUncheckedIndexedAccess: true`)
-- `bun test src` (catalog, non-cabinetry invariant, URL/CSV security, auto-populate, all audit rules, all 83 procedural CAD models with 0 NaN & `min.y >= -0.02`, fresh material isolation, seasonal variation, all 8 agent operations)
+- `bun test src` (catalog, non-cabinetry invariant, URL/CSV security, auto-populate, all audit rules, all 86 procedural CAD models with 0 NaN & `min.y >= -0.02`, fresh material isolation, seasonal variation, all 8 agent operations)
 - `bun run check:render` (5/5 entry boundary gates + root negative probe)
 - `bun run build` (production ESM + `.d.ts` + zero `jsxDEV` + external `@kruschdev/pascal-mep-kernel` guard)
-- `bun run export:cad` (83 binary `.glb` models with valid `glTF` header)
+- `bun run export:cad` (86 binary `.glb` models with valid `glTF` header)

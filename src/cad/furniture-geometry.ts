@@ -690,6 +690,62 @@ export function buildFurnitureCad(params: FurnitureCadParams): Group {
     }
 
     // =====================================================================
+    // ARCHITECTURAL HVAC GRATES & RETURN GRILLES (3)
+    // =====================================================================
+    case 'vent-grate-floor-brass': {
+      const plenumDark = pool.make({ color: '#181c22', roughness: 0.82, metalness: 0.2 })
+      // Recessed damper backing
+      addBox(g, w * 0.86, Math.max(0.01, h * 0.6), d * 0.78, 0, h * 0.3, 0, plenumDark)
+      // Outer architectural trim frame (4 bars)
+      const rimW = 0.022
+      const rimH = Math.max(0.012, h)
+      addBox(g, w, rimH, rimW, 0, rimH / 2, -d / 2 + rimW / 2, mats.metal)
+      addBox(g, w, rimH, rimW, 0, rimH / 2, d / 2 - rimW / 2, mats.metal)
+      addBox(g, rimW, rimH, d - rimW * 2, -w / 2 + rimW / 2, rimH / 2, 0, mats.metal)
+      addBox(g, rimW, rimH, d - rimW * 2, w / 2 - rimW / 2, rimH / 2, 0, mats.metal)
+      // Slotted louver bars
+      const louverCount = 7
+      for (let i = 0; i < louverCount; i++) {
+        const lx = -w * 0.36 + (i / (louverCount - 1)) * (w * 0.72)
+        addBox(g, 0.01, rimH * 0.75, d - rimW * 2.1, lx, rimH * 0.55, 0, mats.metal)
+      }
+      return g
+    }
+
+    case 'vent-grate-wall-linear': {
+      const plenumDark = pool.make({ color: '#181c22', roughness: 0.82, metalness: 0.2 })
+      const frameT = 0.016
+      addBox(g, w * 0.88, h * 0.78, d * 0.45, 0, h / 2, -d * 0.22, plenumDark)
+      addBox(g, w, frameT, d, 0, h - frameT / 2, 0, mats.metal)
+      addBox(g, w, frameT, d, 0, frameT / 2, 0, mats.metal)
+      addBox(g, frameT, h - frameT * 2, d, -w / 2 + frameT / 2, h / 2, 0, mats.metal)
+      addBox(g, frameT, h - frameT * 2, d, w / 2 - frameT / 2, h / 2, 0, mats.metal)
+      // Horizontal architectural linear slot bars
+      const barCount = 5
+      for (let i = 0; i < barCount; i++) {
+        const ly = frameT + 0.014 + (i / (barCount - 1)) * (h - frameT * 2 - 0.028)
+        addBox(g, w - frameT * 2, 0.008, d * 0.72, 0, ly, d * 0.08, mats.metal)
+      }
+      return g
+    }
+
+    case 'vent-grille-return-flush': {
+      const plenumDark = pool.make({ color: '#181c22', roughness: 0.84, metalness: 0.18 })
+      const rim = 0.028
+      addBox(g, w * 0.88, Math.max(0.012, h * 0.5), d * 0.88, 0, h * 0.72, 0, plenumDark)
+      addBox(g, w, h, rim, 0, h / 2, -d / 2 + rim / 2, mats.metal)
+      addBox(g, w, h, rim, 0, h / 2, d / 2 - rim / 2, mats.metal)
+      addBox(g, rim, h, d - rim * 2, -w / 2 + rim / 2, h / 2, 0, mats.metal)
+      addBox(g, rim, h, d - rim * 2, w / 2 - rim / 2, h / 2, 0, mats.metal)
+      const bladeCount = 8
+      for (let i = 0; i < bladeCount; i++) {
+        const lz = -d * 0.37 + (i / (bladeCount - 1)) * (d * 0.74)
+        addBox(g, w - rim * 2, h * 0.6, 0.012, 0, h * 0.32, lz, mats.metal)
+      }
+      return g
+    }
+
+    // =====================================================================
     // OUTDOOR & PATIO LIVING (6)
     // =====================================================================
     case 'patio-sofa-set': {

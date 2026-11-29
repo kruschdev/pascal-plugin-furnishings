@@ -25,5 +25,5 @@
 ```bash
 bun install
 bun run check          # tsc --noEmit + bun test src + 5/5 entry boundary gates + dist/ build
-bun run export:cad     # Export all 83 clean-room binary .glb CAD models into assets/cad/
+bun run export:cad     # Export all 86 clean-room binary .glb CAD models into assets/cad/
 ```
