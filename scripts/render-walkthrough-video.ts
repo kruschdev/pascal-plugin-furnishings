@@ -1,17 +1,14 @@
 /**
- * Narrated Real Pascal Editor Walkthrough Video Recorder for `@kruschdev/pascal-plugin-furnishings`.
+ * Narrated Real Pascal Editor Walkthrough Video Recorder for `@kruschdev/pascal-plugin-furnishings`
+ * showcasing real-world manufacturer Cabinetry & Lighting SKUs, non-cabinetry Furnishings & Plants,
+ * and cross-trade Electrical coordination on `community-craftsman-bungalow` (all 7 interior & exterior doors).
  *
- * Connects Puppeteer (hardware GL-EGL) to a live Pascal Editor host (`PASCAL_EDITOR_URL`)
- * and records an audio-locked 720p HD walkthrough across 5 chapters:
- *   1. Auto-Furnish & Exterior Landscape (5 rooms + trees, bushes, hedges, patio, 0 err / 0 warn)
- *   2. Live Seasonal Botanicals (Summer -> Autumn foliage) & 83-Item Non-Cabinetry Catalog
- *   3. Real-World Cabinetry & Lighting SKUs (678 verified B-rep GLBs: Hampton Bay Pantry + Kichler Chandelier)
- *   4. Cross-Trade Electrical Auto-Populate (TV recessed plugs, Kichler chandelier, 3-way switches, NEC PASS)
- *   5. 5-Tab FF&E, AV Power, Botanical Schedule, Audit & CSI Div 12/27/32 Priced BOM
- *
- * Encodes:
- *   - `assets/demo-walkthrough.mp4` (1280x720 H.264 + AAC EBU R128 narrated, +faststart)
- *   - `assets/demo-walkthrough.gif` (640px palette-optimized README preview)
+ * 5 Audio-Locked Chapters (720p HD H.264 + EBU R128 AAC):
+ *   1. Real-World Cabinetry SKUs (Hampton Bay 84" Pantry, American Woodmark Sink Base, KraftMaid 3-Drawer & 72" Midnight Navy Island)
+ *   2. Real-World Architectural Lighting SKUs (Kichler 5-Light Linear Island Chandelier & Commercial Electric 5CCT Under-Cabinet LED)
+ *   3. Non-Cabinetry Furnishings, TVs & Workstations (83 procedural MIT CAD items w/ optional customSku/customGlbUrl linking)
+ *   4. Procedural Trees, Bushes & Houseplants (Japanese Red Maple, Red Oak, Flowering Hydrangeas & Boxwoods around Craftsman porch)
+ *   5. Live Electrical Interop (Behind-TV Recessed Outlet, Wired Kichler Chandelier, 3-Way/Single-Pole Switches, NEC PASS) & Real-SKU BOM
  */
 
 import fs from 'node:fs'
@@ -28,7 +25,7 @@ const keyframesDir = path.join(os.tmpdir(), 'furnishings_walkthrough_keyframes')
 
 const targetUrl = process.env.PASCAL_EDITOR_URL
 if (!targetUrl) {
-  console.error('Set PASCAL_EDITOR_URL=http://localhost:13212/project/<sceneId> before running.')
+  console.error('Set PASCAL_EDITOR_URL=http://localhost:13215/project/community-craftsman-bungalow before running.')
   process.exit(1)
 }
 
@@ -59,11 +56,11 @@ function probeDurationSec(filePath: string): number {
 }
 
 const CHAPTER_WAVS = [
-  '01_furnish.wav',
-  '02_seasons.wav',
-  '03_real_skus.wav',
-  '04_electrical.wav',
-  '05_schedule.wav',
+  '01_cabinetry.wav',
+  '02_lighting.wav',
+  '03_furnishings.wav',
+  '04_plants.wav',
+  '05_interop_bom.wav',
 ].map((name) => path.join(audioDir, name))
 
 const hasAudio = CHAPTER_WAVS.every((p) => fs.existsSync(p))
@@ -72,7 +69,7 @@ const CAPTURE_FPS = 10
 
 const chapterDurationsSec = hasAudio
   ? CHAPTER_WAVS.map((p) => probeDurationSec(p) + CHAPTER_PAD_SEC)
-  : [14, 11, 13, 13, 12]
+  : [20, 16, 20, 15, 22]
 
 const chapterTargetFrames = chapterDurationsSec.map((s) => Math.max(40, Math.round(s * CAPTURE_FPS)))
 console.log(
@@ -150,7 +147,7 @@ try {
   const page = await browser.newPage()
   await page.setViewport({ width: VIEW_W, height: VIEW_H, deviceScaleFactor: 1 })
 
-  // Keep the saved community ranch scene untouched by intercepting auto-save writes
+  // Keep the saved community bungalow scene untouched by short-circuiting auto-save writes with HTTP 200
   await page.setRequestInterception(true)
   page.on('request', (req: any) => {
     const u = req.url()
@@ -167,11 +164,15 @@ try {
   await page.waitForSelector('canvas', { timeout: 35000 })
   await sleep(4500)
 
-  // Dismiss camera controls hint pill
+  // Dismiss camera controls hint pill ("Pan / Rotate / Zoom")
   await page.evaluate(() => {
     for (const b of Array.from(document.querySelectorAll('button'))) {
       const lbl = (b.getAttribute('aria-label') || b.textContent || '').trim()
-      if (/dismiss camera controls/i.test(lbl)) {
+      const parentText = b.parentElement?.innerText ?? ''
+      if (
+        /dismiss camera controls/i.test(lbl) ||
+        (parentText.includes('Pan') && parentText.includes('Rotate') && parentText.includes('Zoom'))
+      ) {
         b.click()
         break
       }
@@ -193,17 +194,17 @@ try {
     pill.style.cssText =
       'position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:99999;' +
       'padding:8px 18px;border-radius:999px;background:rgba(9,15,26,0.92);' +
-      'border:1px solid rgba(52,211,153,0.65);color:#f8fafc;font:600 13.5px/1.25 system-ui,sans-serif;' +
+      'border:1px solid rgba(56,189,248,0.65);color:#f8fafc;font:600 13.5px/1.25 system-ui,sans-serif;' +
       'box-shadow:0 10px 28px rgba(0,0,0,0.48);pointer-events:none;white-space:nowrap;'
-    pill.textContent = '1 / 5 · Furnishings & Plants Plugin — One-Click Auto-Furnish & Landscape'
+    pill.textContent = '1 / 5 · Real-World Cabinetry SKUs — Hampton Bay, American Woodmark & KraftMaid'
     document.body.appendChild(pill)
 
     const cursor = document.createElement('div')
     cursor.id = '__walkthrough_cursor'
     cursor.style.cssText =
       'position:fixed;left:-40px;top:-40px;width:22px;height:22px;margin:-11px 0 0 -11px;' +
-      'border-radius:999px;border:3px solid #34d399;background:rgba(52,211,153,0.28);' +
-      'box-shadow:0 0 14px rgba(52,211,153,0.8);z-index:99999;pointer-events:none;' +
+      'border-radius:999px;border:3px solid #38bdf8;background:rgba(56,189,248,0.28);' +
+      'box-shadow:0 0 14px rgba(56,189,248,0.8);z-index:99999;pointer-events:none;' +
       'transition:transform 0.14s ease;'
     document.body.appendChild(cursor)
   })
@@ -231,7 +232,6 @@ try {
   }
 
   async function openPluginPanel(panelRegex: string): Promise<boolean> {
-    // Try opening Plugins tab first if panel button isn't already visible
     let target = await findButtonRect(panelRegex)
     if (!target) {
       const plug = await findButtonRect('^Plugins$')
@@ -249,17 +249,27 @@ try {
     return false
   }
 
-  // Open Furnishings & Plants panel before frame 1 and gently frame the house
-  await openPluginPanel('Furnishings & Plants')
-  await sleep(900)
+  // Open SKU Catalog before frame 1 and frame the Craftsman Bungalow cleanly so interior doors & kitchen shine
+  await openPluginPanel('SKU Catalog')
+  await sleep(800)
 
   const initCanvas = await page.evaluate(() => {
     const c = Array.from(document.querySelectorAll('canvas')).find((x) => x.getBoundingClientRect().width > 300)
     const r = c?.getBoundingClientRect()
     return r ? { cx: Math.round(r.x + r.width / 2), cy: Math.round(r.y + r.height / 2) } : { cx: 920, cy: 430 }
   })
+  // Slightly zoom in & tilt for a crisp architectural 3/4 view showing all 5 interior doors + kitchen
+  await page.mouse.move(initCanvas.cx, initCanvas.cy)
+  await page.mouse.wheel({ deltaY: -180 })
+  await sleep(250)
+  await page.mouse.down({ button: 'right' })
+  for (let i = 1; i <= 6; i++) {
+    await page.mouse.move(initCanvas.cx - i * 24, initCanvas.cy + i * 10)
+    await sleep(50)
+  }
+  await page.mouse.up({ button: 'right' })
+  await sleep(600)
 
-  // Start FFmpeg video encoder pipe
   ffmpegProc = Bun.spawn(
     [
       ffmpegBin,
@@ -338,7 +348,7 @@ try {
     }
   }
 
-  async function smoothClick(regexStr: string, moveFrames = 6): Promise<boolean> {
+  async function smoothClick(regexStr: string, moveFrames = 5): Promise<boolean> {
     const rect = await findButtonRect(regexStr)
     if (!rect) return false
     const startX = curX < 0 ? 720 : curX
@@ -376,7 +386,67 @@ try {
     await page.mouse.up({ button: 'right' })
   }
 
-  // Track cumulative frame budget so video stays locked 1:1 to voiceover chapters
+  async function placeCatalogSku(skuCode: string, x: number, z: number, roomName: string, yawDeg = '0') {
+    await page.evaluate(
+      ({ code, px, pz, room, yaw }: { code: string; px: string; pz: string; room: string; yaw: string }) => {
+        const setVal = (el: HTMLInputElement | HTMLSelectElement | undefined, val: string) => {
+          if (!el) return
+          const proto = el.tagName === 'SELECT' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype
+          const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+          setter?.call(el, val)
+          el.dispatchEvent(new Event('input', { bubbles: true }))
+          el.dispatchEvent(new Event('change', { bubbles: true }))
+        }
+        const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input'))
+        setVal(inputs.find((i) => i.placeholder.includes('Place X')), px)
+        setVal(inputs.find((i) => i.placeholder.includes('Place Z')), pz)
+        setVal(inputs.find((i) => i.placeholder === 'Room / Zone'), room)
+        setVal(inputs.find((i) => i.placeholder.startsWith('Search SKU')), code)
+        const yawSel = Array.from(document.querySelectorAll<HTMLSelectElement>('select')).find((s) =>
+          Array.from(s.options).some((o) => o.textContent?.includes('90°')),
+        )
+        if (yawSel) setVal(yawSel, yaw)
+      },
+      { code: skuCode, px: String(x), pz: String(z), room: roomName, yaw: yawDeg },
+    )
+    await sleep(450)
+    await writeFrame()
+    await smoothClick('\\+ Place in 3D Scene', 5)
+    await sleep(750)
+    await holdFrames(6)
+  }
+
+  async function placeFurnishing(searchQuery: string, x: number, z: number, roomName: string, yawDeg = '0') {
+    await page.evaluate(
+      ({ query, px, pz, room, yaw }: { query: string; px: string; pz: string; room: string; yaw: string }) => {
+        const setVal = (el: HTMLInputElement | HTMLSelectElement | undefined, val: string) => {
+          if (!el) return
+          const proto = el.tagName === 'SELECT' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype
+          const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+          setter?.call(el, val)
+          el.dispatchEvent(new Event('input', { bubbles: true }))
+          el.dispatchEvent(new Event('change', { bubbles: true }))
+        }
+        const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input'))
+        const zeroInputs = inputs.filter((i) => i.placeholder === '0')
+        setVal(zeroInputs[0], px)
+        setVal(zeroInputs[1], pz)
+        setVal(inputs.find((i) => i.placeholder.includes('Room / Zone')), room)
+        setVal(inputs.find((i) => i.placeholder.toLowerCase().includes('search 83')), query)
+        const yawSel = Array.from(document.querySelectorAll<HTMLSelectElement>('select')).find((s) =>
+          Array.from(s.options).some((o) => o.textContent?.includes('90°')),
+        )
+        if (yawSel) setVal(yawSel, yaw)
+      },
+      { query: searchQuery, px: String(x), pz: String(z), room: roomName, yaw: yawDeg },
+    )
+    await sleep(450)
+    await writeFrame()
+    await smoothClick('^Place$', 5)
+    await sleep(600)
+    await holdFrames(5)
+  }
+
   let chapterBudgetEnd = 0
   async function padToChapterEnd(chapterIdx: number, saveName?: string) {
     chapterBudgetEnd += chapterTargetFrames[chapterIdx]!
@@ -386,125 +456,83 @@ try {
     }
   }
 
-  // ─── CHAPTER 1: Auto-Furnish & Exterior Landscape ────────────────────────────
-  console.log('Recording Chapter 1: Auto-Furnish & Exterior Landscape...')
-  await setBanner('1 / 5 · Furnishings & Plants — One-Click Auto-Furnish & Exterior Landscape')
-  await holdFrames(12, 'ch01_before')
-  await smoothClick('Auto-Furnish & Plant', 8)
-  await sleep(1400)
-  await setCursor(-40, -40)
-  await holdFrames(18, 'ch01_staged')
-  await orbitCanvas(190, 22, 34, -140)
-  await orbitCanvas(-90, -10, 20, 0)
-  await padToChapterEnd(0, 'ch01_end')
+  // ─── CHAPTER 1: Real-World Cabinetry SKUs in Craftsman Kitchen ───────────────
+  console.log('Recording Chapter 1: Real-World Cabinetry SKUs...')
+  await setBanner('1 / 5 · Real-World Cabinetry SKUs — Hampton Bay, American Woodmark & KraftMaid')
+  await holdFrames(10, 'ch01_start')
+  await placeCatalogSku('HB-WP2484-SHK', -5.75, 5.95, 'Kitchen & Mudroom', '0')
+  await placeCatalogSku('AW-SB36-RDG', -4.55, 5.95, 'Kitchen & Mudroom', '0')
+  await placeCatalogSku('KM-3DB30-SHK', -3.55, 5.95, 'Kitchen & Mudroom', '0')
+  await placeCatalogSku('KM-ISL72-MRN', -3.85, 3.65, 'Kitchen & Mudroom', '0')
+  await setBanner('1 / 5 · 4 Real-World Cabinetry SKUs Placed (Hampton Bay · Woodmark · KraftMaid)')
+  await orbitCanvas(140, 14, 24, -60)
+  await padToChapterEnd(0, 'ch01_cabinetry')
 
-  // ─── CHAPTER 2: Seasonal Foliage & 83-Item Non-Cabinetry Catalog ─────────────
-  console.log('Recording Chapter 2: Seasonal Foliage & 83-Item Catalog...')
-  await setBanner('2 / 5 · Live Seasonal Botanicals (Autumn Foliage) & 83 Procedural Non-Cabinetry Items')
-  // Switch Season select from summer -> autumn
-  await page.evaluate(() => {
-    const selects = Array.from(document.querySelectorAll('select'))
-    for (const sel of selects) {
-      const opts = Array.from(sel.options).map((o) => o.value)
-      if (opts.includes('autumn') && opts.includes('winter')) {
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set
-        setter?.call(sel, 'autumn')
-        sel.dispatchEvent(new Event('change', { bubbles: true }))
-        break
-      }
-    }
-  })
-  await sleep(300)
-  await smoothClick('Auto-Furnish & Plant', 7)
-  await sleep(1200)
-  await setCursor(-40, -40)
-  await holdFrames(16, 'ch02_autumn')
-  await orbitCanvas(-150, 14, 28, 0)
-  await padToChapterEnd(1, 'ch02_end')
+  // ─── CHAPTER 2: Real-World Architectural Lighting SKUs ───────────────────────
+  console.log('Recording Chapter 2: Real-World Architectural Lighting SKUs...')
+  await setBanner('2 / 5 · Real-World Architectural Lighting SKUs — Kichler & Commercial Electric')
+  await placeCatalogSku('KCH-43997BK', -3.85, 3.65, 'Kitchen & Mudroom', '0')
+  await placeCatalogSku('CE-UC24-5CCT', -3.55, 5.95, 'Kitchen & Mudroom', '0')
+  await setBanner('2 / 5 · Placed Kichler 5-Light Linear Island Chandelier & 5CCT LED Task Bar (.glb)')
+  await orbitCanvas(-120, -10, 22, 0)
+  await padToChapterEnd(1, 'ch02_lighting')
 
-  // ─── CHAPTER 3: Real-World Cabinetry & Lighting SKUs (678 B-Rep Models) ──────
-  console.log('Recording Chapter 3: Real-World Cabinetry & Lighting SKUs (678 GLBs)...')
-  await setBanner('3 / 5 · SolidCraft SKU Catalog — 678 Real-World Cabinetry & Lighting B-Rep SKUs')
+  // ─── CHAPTER 3: Non-Cabinetry Furnishings, TVs & Workstations ────────────────
+  console.log('Recording Chapter 3: Non-Cabinetry Furnishings, OLED TV & Workstation...')
+  await setBanner('3 / 5 · Furnishings & Plants — 83 Procedural Non-Cabinetry Items + Optional SKU Link')
   await smoothClick('^Plugins$', 5)
-  await sleep(500)
-  await smoothClick('SKU Catalog', 6)
-  await sleep(900)
-  await holdFrames(12, 'ch03_catalog')
+  await sleep(450)
+  await smoothClick('Furnishings & Plants', 5)
+  await sleep(750)
+  await placeFurnishing('3-Seat Upholstered Sofa', -3.5, -1.8, 'Living & Dining Room', '0')
+  await placeFurnishing('Coffee Table', -3.5, -2.85, 'Living & Dining Room', '0')
+  await placeFurnishing('65" Wall-Mounted 4K OLED TV', -6.15, -2.1, 'Living & Dining Room', '90')
+  await placeFurnishing('Dual-27" Desktop PC', 3.2, -3.1, 'Front Study / Bed 3', '0')
+  await placeFurnishing('Fiddle-Leaf Fig', -5.7, -4.3, 'Living & Dining Room', '0')
+  await setBanner('3 / 5 · Staged Sofa, Coffee Table, Wall OLED TV, Dual-27" PC Rig & Fiddle-Leaf Fig')
+  await orbitCanvas(130, 12, 22, 0)
+  await padToChapterEnd(2, 'ch03_furnishings')
 
-  async function searchAndPlace(skuCode: string) {
-    await page.evaluate((code: string) => {
-      const inputs = Array.from(document.querySelectorAll('input'))
-      for (const inp of inputs) {
-        const ph = (inp.getAttribute('placeholder') || '').toLowerCase()
-        if (ph.includes('sku') || ph.includes('search') || ph.includes('brand') || ph.includes('filter')) {
-          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
-          setter?.call(inp, code)
-          inp.dispatchEvent(new Event('input', { bubbles: true }))
-          inp.dispatchEvent(new Event('change', { bubbles: true }))
-          break
-        }
-      }
-    }, skuCode)
-    await sleep(550)
-    await writeFrame()
-    await smoothClick('\\+ Place in 3D Scene', 6)
-    await sleep(900)
-    await holdFrames(10)
-  }
-
-  await searchAndPlace('HB-WP2484-SHK')
-  await setBanner('3 / 5 · Placed Real Hampton Bay 84" Pantry & Kichler 6-Light Chandelier (.glb)')
-  await searchAndPlace('KCH-52521BK')
+  // ─── CHAPTER 4: Procedural Trees, Bushes & Shrubs Around Craftsman Porch ─────
+  console.log('Recording Chapter 4: Procedural Trees, Bushes & Landscape Plants...')
+  await setBanner('4 / 5 · Procedural Trees, Bushes & Hedges — Full Clearance Around All 7 Doors')
+  await placeFurnishing('Japanese Red Maple', -10.2, -7.0, 'Front Yard', '0')
+  await placeFurnishing('Red Oak Shade Tree', 10.4, -6.6, 'Front Yard', '0')
+  await placeFurnishing('Hydrangea', -4.6, -8.8, 'Front Yard', '0')
+  await placeFurnishing('Hydrangea', 4.6, -8.8, 'Front Yard', '0')
+  await placeFurnishing('Boxwood', -2.0, -8.8, 'Front Yard', '0')
+  await placeFurnishing('Boxwood', 2.0, -8.8, 'Front Yard', '0')
   await setCursor(-40, -40)
-  await orbitCanvas(110, 10, 20, -60)
-  await padToChapterEnd(2, 'ch03_end')
+  await orbitCanvas(-160, 16, 26, 120)
+  await padToChapterEnd(3, 'ch04_plants')
 
-  // ─── CHAPTER 4: Automatic TV Plugs, Lighting & 3-Way Switches ────────────────
-  console.log('Recording Chapter 4: Cross-Trade Electrical Auto-Populate...')
-  await setBanner('4 / 5 · Automatic TV Recessed Plugs, Real Lighting SKUs & 3-Way Switches')
+  // ─── CHAPTER 5: Electrical Interop (TV Plug, Real Lighting, 3-Way) + Real BOM ─
+  console.log('Recording Chapter 5: Electrical Interop & Real-SKU Procurement BOM...')
+  await setBanner('5 / 5 · Cross-Trade Electrical — Auto Behind-TV Plug, Real Lighting & 3-Way Switches')
   await smoothClick('^Plugins$', 5)
-  await sleep(500)
-  await smoothClick('^Electrical$', 6)
-  await sleep(900)
-  await smoothClick('Auto-Populate NEC Layout', 7)
+  await sleep(450)
+  await smoothClick('^Electrical$', 5)
+  await sleep(750)
+  await smoothClick('Auto-Populate NEC Layout', 6)
   await sleep(1600)
-  await setBanner('4 / 5 · Electrical NEC PASS — 12 Circuits Auto-Routed Around Furnishings & Trades')
   await smoothClick('Low Walls', 5)
   await sleep(500)
-  await setCursor(-40, -40)
-  await holdFrames(16, 'ch04_electrical')
-  await orbitCanvas(-140, 18, 28, -50)
-  await padToChapterEnd(3, 'ch04_end')
+  await setBanner('5 / 5 · NEC PASS — TV Plug, Kichler Chandelier & 3-Way Switches Auto-Wired')
+  await holdFrames(45, 'ch05_electrical')
+  await orbitCanvas(140, 12, 34, -60)
+  await holdFrames(35, 'ch05_electrical_orbit')
 
-  // ─── CHAPTER 5: 5-Tab FF&E, AV Power, Botanical Schedule & CSI BOM ───────────
-  console.log('Recording Chapter 5: 5-Tab FF&E, AV Power, Botanical Schedule & CSI BOM...')
-  await setBanner('5 / 5 · 5-Tab FF&E Schedule — Room Staging, AV Wattage, Botanicals, Audit & CSI BOM')
+  // Open Real-SKU Catalog BOM to prove zero double-counting between Cabinetry/Lighting & Furnishings
   await smoothClick('^Plugins$', 5)
-  await sleep(500)
-  await smoothClick('Furnishings & Plants', 6)
+  await sleep(450)
+  await smoothClick('SKU Catalog', 5)
+  await sleep(600)
+  await smoothClick('BOM \\(', 6)
   await sleep(700)
-  await smoothClick('Open FF&E, AV & Landscape Schedule', 7)
-  await sleep(900)
-  await holdFrames(16, 'ch05_rooms')
-
-  await smoothClick('AV & Power|Electronics|Power', 5)
-  await sleep(500)
-  await holdFrames(18, 'ch05_av_power')
-
-  await smoothClick('Plants|Botanical', 5)
-  await sleep(500)
-  await holdFrames(16, 'ch05_plants')
-
-  await smoothClick('Audit', 5)
-  await sleep(500)
-  await holdFrames(16, 'ch05_audit')
-
-  await smoothClick('BOM|CSI', 5)
-  await sleep(500)
+  await setBanner('5 / 5 · Real-SKU CSI Procurement BOM — Hampton Bay · Woodmark · KraftMaid · Kichler')
   await setCursor(-40, -40)
   await padToChapterEnd(4, 'ch05_bom')
 
-  // Finish video encode
   ffmpegProc.stdin.end()
   const vCode = await ffmpegProc.exited
   ffmpegFinished = true
@@ -521,7 +549,6 @@ try {
   try { browser.process?.()?.kill('SIGKILL') } catch {}
 }
 
-// Mux video + narration master audio -> assets/demo-walkthrough.mp4
 if (hasAudio && fs.existsSync(masterAudioPath)) {
   const mux = Bun.spawnSync(
     [
@@ -556,7 +583,6 @@ if (hasAudio && fs.existsSync(masterAudioPath)) {
 const finalDur = probeDurationSec(outMp4)
 console.log(`Final narrated MP4: ${outMp4} (${(fs.statSync(outMp4).size / 1024 / 1024).toFixed(2)} MB, ${finalDur.toFixed(1)}s)`)
 
-// Generate 640px wide palette-optimized animated README preview GIF
 const gifProc = Bun.spawnSync(
   [
     ffmpegBin,
