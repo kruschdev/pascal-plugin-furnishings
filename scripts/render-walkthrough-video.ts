@@ -416,7 +416,14 @@ try {
     await holdFrames(6)
   }
 
-  async function placeFurnishing(searchQuery: string, x: number, z: number, roomName: string, yawDeg = '0') {
+  async function placeFurnishing(
+    searchQuery: string,
+    x: number,
+    z: number,
+    roomName: string,
+    yawDeg = '0',
+    fast = false,
+  ) {
     await page.evaluate(
       ({ query, px, pz, room, yaw }: { query: string; px: string; pz: string; room: string; yaw: string }) => {
         const setVal = (el: HTMLInputElement | HTMLSelectElement | undefined, val: string) => {
@@ -440,11 +447,11 @@ try {
       },
       { query: searchQuery, px: String(x), pz: String(z), room: roomName, yaw: yawDeg },
     )
-    await sleep(450)
+    await sleep(fast ? 180 : 320)
     await writeFrame()
-    await smoothClick('^Place$', 5)
-    await sleep(600)
-    await holdFrames(5)
+    await smoothClick('^Place$', fast ? 2 : 4)
+    await sleep(fast ? 260 : 450)
+    await holdFrames(fast ? 2 : 4)
   }
 
   let chapterBudgetEnd = 0
@@ -477,35 +484,65 @@ try {
   await orbitCanvas(-120, -10, 22, 0)
   await padToChapterEnd(1, 'ch02_lighting')
 
-  // ─── CHAPTER 3: Non-Cabinetry Furnishings, TVs & Workstations ────────────────
-  console.log('Recording Chapter 3: Non-Cabinetry Furnishings, OLED TV & Workstation...')
-  await setBanner('3 / 5 · Furnishings & Plants — 83 Procedural Non-Cabinetry Items + Optional SKU Link')
-  await smoothClick('^Plugins$', 5)
-  await sleep(450)
-  await smoothClick('Furnishings & Plants', 5)
-  await sleep(750)
-  await placeFurnishing('3-Seat Upholstered Sofa', -5.15, -2.55, 'Living & Dining Room', '0')
-  await placeFurnishing('Coffee Table', -5.15, -1.3, 'Living & Dining Room', '0')
-  await placeFurnishing('65" Wall-Mounted 4K OLED TV', -5.15, 0.7, 'Living & Dining Room', '180')
-  await placeFurnishing('Dual-27" Desktop PC', 3.2, -3.1, 'Front Study / Bed 3', '0')
-  await placeFurnishing('Fiddle-Leaf Fig', -1.7, -1.6, 'Living & Dining Room', '0')
-  await setBanner('3 / 5 · Wall OLED TV on Solid Wall, Sofa, Coffee Table, Dual-27" PC & Fiddle-Leaf Fig')
-  // Orbit counter-clockwise to the South-East porch view so the glowing 65" OLED TV on the solid
-  // interior wall (Z=0.70, facing -Z) and the completely clear West window are front-and-center
-  await orbitCanvas(-240, 10, 28, 0)
+  // ─── CHAPTER 3: Full-House Furnishings — Living Room, Study Desk+PC & Both Bedrooms ────
+  console.log('Recording Chapter 3: Full-House Furnishings (Living Room, Study & Both Bedrooms)...')
+  await setBanner('3 / 5 · Furnishings & Plants — Living Room Lounge, Solid-Wall OLED TV & Media Console')
+  await smoothClick('^Plugins$', 4)
+  await sleep(400)
+  await smoothClick('Furnishings & Plants', 4)
+  await sleep(700)
+  // Living & Dining Room (8 items — 100% clear of all doors & windows)
+  await placeFurnishing('8×10 Woven Area Rug', -5.0, -1.65, 'Living & Dining Room', '0', true)
+  await placeFurnishing('3-Seat Upholstered Sofa', -5.3, -2.55, 'Living & Dining Room', '0', false)
+  await placeFurnishing('Low Coffee Table w/ Shelf', -5.3, -1.3, 'Living & Dining Room', '0', true)
+  await placeFurnishing('Low Slatted Media Console', -5.3, 0.45, 'Living & Dining Room', '180', true)
+  await placeFurnishing('65" Wall-Mounted 4K OLED TV', -5.3, 0.7, 'Living & Dining Room', '180', false)
+  await placeFurnishing('Accent Lounge Armchair', -3.2, -1.95, 'Living & Dining Room', '270', true)
+  await placeFurnishing('Arched Marble-Base Floor Lamp', -3.35, -3.45, 'Living & Dining Room', '0', true)
+  await placeFurnishing('Fiddle-Leaf Fig', -1.55, -1.55, 'Living & Dining Room', '0', true)
+
+  // Front Study / Home Office (5 items — Dual-27" PC mounted right on top of Standing Desk)
+  await setBanner('3 / 5 · Front Study — Standing Desk, Dual-27" PC Workstation, Ergonomic Chair & Bookshelf')
+  await placeFurnishing('Electric Dual-Motor Standing Desk', 2.6, -1.75, 'Front Study / Bed 3', '180', false)
+  await placeFurnishing('Dual-27" Desktop PC', 2.6, -1.75, 'Front Study / Bed 3', '180', false)
+  await placeFurnishing('Ergonomic Task Office Chair', 2.6, -2.55, 'Front Study / Bed 3', '0', true)
+  await placeFurnishing('Tall 5-Tier Open Bookshelf', 0.85, -1.45, 'Front Study / Bed 3', '180', true)
+  await placeFurnishing('Monstera', 5.65, -4.15, 'Front Study / Bed 3', '0', true)
+
+  // Primary Bedroom (8 items — Queen Bed, Nightstands + Ceramic Lamps, Bench, Dresser & Rug)
+  await setBanner('3 / 5 · Primary & Guest Bedrooms — Queen Platform Beds, Nightstands, Lamps & Dressers')
+  await placeFurnishing('8×10 Woven Area Rug', 5.0, 4.65, 'Primary Bedroom', '0', true)
+  await placeFurnishing('Queen Platform Bed', 5.0, 5.2, 'Primary Bedroom', '180', false)
+  await placeFurnishing('2-Drawer Bedside Nightstand', 3.85, 6.08, 'Primary Bedroom', '180', true)
+  await placeFurnishing('Ceramic Bedside / Table Lamp', 3.85, 6.08, 'Primary Bedroom', '180', true)
+  await placeFurnishing('2-Drawer Bedside Nightstand', 6.14, 6.08, 'Primary Bedroom', '180', true)
+  await placeFurnishing('Ceramic Bedside / Table Lamp', 6.14, 6.08, 'Primary Bedroom', '180', true)
+  await placeFurnishing('Entryway / Foot-of-Bed Bench', 5.0, 3.65, 'Primary Bedroom', '180', true)
+  await placeFurnishing('6-Drawer Wide Dresser', 5.0, 1.92, 'Primary Bedroom', '0', true)
+
+  // Bedroom 2 (4 items — Queen Bed, Nightstand + Ceramic Lamp & 6-Drawer Dresser)
+  await placeFurnishing('Queen Platform Bed', 5.2, -0.05, 'Bedroom 2 & Bath', '270', false)
+  await placeFurnishing('2-Drawer Bedside Nightstand', 6.08, 1.12, 'Bedroom 2 & Bath', '270', true)
+  await placeFurnishing('Ceramic Bedside / Table Lamp', 6.08, 1.12, 'Bedroom 2 & Bath', '270', true)
+  await placeFurnishing('6-Drawer Wide Dresser', 1.5, -0.85, 'Bedroom 2 & Bath', '0', true)
+
+  await setBanner('3 / 5 · All 5 Rooms Furnished — Solid-Wall TV, Study Desk+PC & Both Bedrooms (0 err · 0 warn)')
+  // Orbit straight to the South-East porch hero angle where the glowing 65" OLED TV on the solid
+  // interior wall, Study Desk+PC, both furnished Bedrooms, and Kitchen are all clearly visible
+  await orbitCanvas(-150, 12, 24, 0)
   await padToChapterEnd(2, 'ch03_furnishings')
 
   // ─── CHAPTER 4: Procedural Trees, Bushes & Shrubs Around Craftsman Porch ─────
   console.log('Recording Chapter 4: Procedural Trees, Bushes & Landscape Plants...')
   await setBanner('4 / 5 · Procedural Trees, Bushes & Hedges — Full Clearance Around All 7 Doors')
-  await placeFurnishing('Japanese Red Maple', -10.2, -7.0, 'Front Yard', '0')
-  await placeFurnishing('Red Oak Shade Tree', 10.4, -6.6, 'Front Yard', '0')
-  await placeFurnishing('Hydrangea', -4.6, -8.8, 'Front Yard', '0')
-  await placeFurnishing('Hydrangea', 4.6, -8.8, 'Front Yard', '0')
-  await placeFurnishing('Boxwood', -2.0, -8.8, 'Front Yard', '0')
-  await placeFurnishing('Boxwood', 2.0, -8.8, 'Front Yard', '0')
+  await placeFurnishing('Japanese Red Maple', -10.2, -7.0, 'Front Yard', '0', false)
+  await placeFurnishing('Red Oak Shade Tree', 10.4, -6.6, 'Front Yard', '0', false)
+  await placeFurnishing('Hydrangea', -4.6, -8.8, 'Front Yard', '0', true)
+  await placeFurnishing('Hydrangea', 4.6, -8.8, 'Front Yard', '0', true)
+  await placeFurnishing('Boxwood', -2.0, -8.8, 'Front Yard', '0', true)
+  await placeFurnishing('Boxwood', 2.0, -8.8, 'Front Yard', '0', true)
   await setCursor(-40, -40)
-  await orbitCanvas(90, 14, 24, 120)
+  await orbitCanvas(-15, 6, 18, 130)
   await padToChapterEnd(3, 'ch04_plants')
 
   // ─── CHAPTER 5: Electrical Interop (TV Plug, Real Lighting, 3-Way) + Real BOM ─

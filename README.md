@@ -11,7 +11,7 @@ An open-source, MIT-licensed **FF&E, Consumer Electronics/AV/Workstations, Archi
 
 ![Live Pascal Editor Walkthrough: Real-World Cabinetry & Lighting SKUs, Furnishings & Plants, and Automatic Electrical Coordination on American Craftsman Bungalow](https://github.com/kruschdev/pascal-plugin-furnishings/releases/download/v0.1.0/demo-walkthrough.gif)
 
-**[Watch Full 720p HD Narrated Walkthrough Video Recorded in Pascal Editor (`v0.1.0` Release Asset, 2m 09s)](https://github.com/kruschdev/pascal-plugin-furnishings/releases/download/v0.1.0/demo-walkthrough.mp4)**
+**[Watch Full 720p HD Narrated Walkthrough Video Recorded in Pascal Editor (`v0.1.0` Release Asset, 2m 35s)](https://github.com/kruschdev/pascal-plugin-furnishings/releases/download/v0.1.0/demo-walkthrough.mp4)**
 
 ### All 83 Procedural MIT 3D CAD Models (Zero External Server Required)
 
