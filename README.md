@@ -7,6 +7,16 @@
 
 An open-source, MIT-licensed **FF&E, Consumer Electronics/AV/Workstations, Architectural Lighting, Soft Goods, Outdoor Living, and Procedural Botanicals & Landscape Plants** plugin for [Pascal Editor](https://github.com/pascalorg/editor).
 
+## Walkthrough Video (Recorded Live in Pascal Editor)
+
+![Live Pascal Editor Walkthrough: Furnishings & Plants Plugin on Mid-Century California Ranch with Auto-Furnish & Exterior Landscape, Live Seasonal Foliage, Real-World Cabinetry & Lighting SKUs, Automatic TV Plugs & 3-Way Switches, and 5-Tab FF&E Schedule & CSI BOM](https://github.com/kruschdev/pascal-plugin-furnishings/releases/download/v0.1.0/demo-walkthrough.gif)
+
+**[Watch Full 720p HD Narrated Walkthrough Video Recorded in Pascal Editor (`v0.1.0` Release Asset, 1m 34s)](https://github.com/kruschdev/pascal-plugin-furnishings/releases/download/v0.1.0/demo-walkthrough.mp4)**
+
+### All 83 Procedural MIT 3D CAD Models (Zero External Server Required)
+
+![83 Procedural Three.js CAD Models Contact Sheet for @kruschdev/pascal-plugin-furnishings](https://github.com/kruschdev/pascal-plugin-furnishings/releases/download/v0.1.0/cad-furnishings-catalog.png)
+
 I built `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`) on top of [`@kruschdev/pascal-mep-kernel`](https://github.com/kruschdev/pascal-mep-kernel) to furnish complete interiors and exterior landscapes with zero external server required. Every item renders immediately via a clean-room procedural Three.js CAD engine (including organic branching trees, bushes, hedges, shrubs, grasses, potted houseplants, architectural chandeliers/pendants/sconces/ceiling fans/recessed cans/track lights, OLED TVs, Dolby soundbars, floorstanding speaker arrays, dual-monitor and ultrawide desktop PCs, sofas, tables, desks, beds, rugs, lamps, and patio living), with optional `customGlbUrl` overrides per item and full binary `.glb` export (`bun run export:cad`).
 
 **Strict Non-Cabinetry Boundary & Real-SKU Cabinetry Split:** `krusch:furnishings` explicitly excludes built-in kitchen and bath cabinetry (which belong in real manufacturer SKU catalogs such as `@kruschdev/pascal-plugin-catalog`), millwork countertops (`@kruschdev/pascal-plugin-surfaces`), and built-in MEP gear (`structural`, `plumbing`, `hvac`, `electrical`) so schedules and CSI BOMs never double-count across plugins.
