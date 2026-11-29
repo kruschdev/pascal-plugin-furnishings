@@ -38,6 +38,17 @@ const MATERIAL_TEXTURE_KEYS = [
   'bumpMap',
   'lightMap',
   'envMap',
+  'clearcoatMap',
+  'clearcoatRoughnessMap',
+  'clearcoatNormalMap',
+  'sheenColorMap',
+  'sheenRoughnessMap',
+  'transmissionMap',
+  'thicknessMap',
+  'specularIntensityMap',
+  'specularColorMap',
+  'iridescenceMap',
+  'iridescenceThicknessMap',
 ] as const
 
 function getGlbLoader(): GLTFLoader {
@@ -45,23 +56,28 @@ function getGlbLoader(): GLTFLoader {
     const manager = new LoadingManager()
     manager.setURLModifier((url) => {
       if (url.startsWith('blob:') || isSafeAssetBaseUrl(url)) return url
-      return ''
+      return 'data:,'
     })
     lazyGlbLoader = new GLTFLoader(manager)
   }
   return lazyGlbLoader
 }
 
-function disposeMaterial(mat: Material): void {
+function disposeMaterial(mat: Material, disposedTextures: Set<Texture>): void {
   const rec = mat as unknown as Record<string, unknown>
   for (const key of MATERIAL_TEXTURE_KEYS) {
     const tex = rec[key] as Texture | null | undefined
-    if (tex && typeof tex.dispose === 'function') tex.dispose()
+    if (tex && typeof tex.dispose === 'function' && !disposedTextures.has(tex)) {
+      disposedTextures.add(tex)
+      tex.dispose()
+    }
   }
   mat.dispose()
 }
 
 export function disposeThreeSubtree(root: Object3D): void {
+  const disposedMaterials = new Set<Material>()
+  const disposedTextures = new Set<Texture>()
   root.traverse((obj) => {
     const candidate = obj as unknown as {
       geometry?: { dispose?: () => void }
@@ -71,21 +87,28 @@ export function disposeThreeSubtree(root: Object3D): void {
     if (candidate.material) {
       const mats = Array.isArray(candidate.material) ? candidate.material : [candidate.material]
       for (const m of mats) {
-        if (m) disposeMaterial(m)
+        if (m && !disposedMaterials.has(m)) {
+          disposedMaterials.add(m)
+          disposeMaterial(m, disposedTextures)
+        }
       }
     }
   })
 }
 
-function cloneMaterialWithTextures(mat: Material): Material {
+function cloneMaterialWithTextures(mat: Material, clonedTextures: Map<Texture, Texture>): Material {
   const cloned = mat.clone()
   const src = mat as unknown as Record<string, unknown>
   const dst = cloned as unknown as Record<string, unknown>
   for (const key of MATERIAL_TEXTURE_KEYS) {
     const tex = src[key] as Texture | null | undefined
     if (tex && typeof tex.clone === 'function') {
-      const clonedTex = tex.clone()
-      clonedTex.needsUpdate = true
+      let clonedTex = clonedTextures.get(tex)
+      if (!clonedTex) {
+        clonedTex = tex.clone()
+        clonedTex.needsUpdate = true
+        clonedTextures.set(tex, clonedTex)
+      }
       dst[key] = clonedTex
     }
   }
@@ -94,14 +117,15 @@ function cloneMaterialWithTextures(mat: Material): Material {
 
 function cloneIsolatedTemplate(template: Group): Group {
   const clone = template.clone(true)
+  const clonedTextures = new Map<Texture, Texture>()
   clone.traverse((obj) => {
     const mesh = obj as Mesh
     if (!mesh.isMesh) return
     if (mesh.geometry) mesh.geometry = mesh.geometry.clone()
     if (Array.isArray(mesh.material)) {
-      mesh.material = mesh.material.map((m) => (m ? cloneMaterialWithTextures(m) : m))
+      mesh.material = mesh.material.map((m) => (m ? cloneMaterialWithTextures(m, clonedTextures) : m))
     } else if (mesh.material) {
-      mesh.material = cloneMaterialWithTextures(mesh.material)
+      mesh.material = cloneMaterialWithTextures(mesh.material, clonedTextures)
     }
   })
   return clone

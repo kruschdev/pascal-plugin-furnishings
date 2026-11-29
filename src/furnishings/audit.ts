@@ -11,11 +11,13 @@ import {
   orientedPrismIntersectsAabb3,
   type OrientedPrismY,
 } from '@kruschdev/pascal-mep-kernel'
+import { resolveNodeLevelId } from '@kruschdev/pascal-mep-kernel/anatomy'
 import { getFurnishingSpec } from './catalog'
 import {
   extractBuildingFurnishingsAnatomy,
   findContainingRoom,
   minDistanceToExteriorWallM,
+  orientedPrismsIntersect,
 } from './geometry'
 import {
   PLANT_MATURITY_SCALE,
@@ -31,6 +33,7 @@ export type FurnishingAuditFinding = {
   readonly severity: AuditSeverity
   readonly category: 'clearance' | 'ergonomics' | 'av-acoustics' | 'electrical' | 'botanical'
   readonly nodeId: string
+  readonly relatedNodeId?: string
   readonly roomName: string
   readonly message: string
   readonly recommendation: string
@@ -48,6 +51,7 @@ export type FurnishingAuditResult = {
 
 type AuditedItem = {
   readonly node: SceneNodeLike
+  readonly levelId: string | null
   readonly kind: string
   readonly label: string
   readonly roomName: string
@@ -106,7 +110,7 @@ function extractAuditedItems(nodes: Readonly<Record<string, SceneNodeLike>>): Au
     }
 
     const qty = Math.max(1, Math.round(safeNum(node.quantity, 1)))
-    const unitW = safeNum(node.wattageW, spec?.wattageW ?? 0)
+    const unitW = Math.max(0, safeNum(node.wattageW, spec?.wattageW ?? 0))
     const cos = Math.cos(yaw)
     const sin = Math.sin(yaw)
 
@@ -125,6 +129,7 @@ function extractAuditedItems(nodes: Readonly<Record<string, SceneNodeLike>>): Au
 
     out.push({
       node,
+      levelId: resolveNodeLevelId(nodes, node),
       kind,
       label: typeof node.name === 'string' && node.name.trim() ? node.name : (spec?.label ?? kind),
       roomName: String(node.roomName ?? node.zoneName ?? 'Unassigned'),
@@ -171,26 +176,15 @@ export function auditSceneFurnishings(
     for (let j = i + 1; j < solidFloorItems.length; j++) {
       const a = solidFloorItems[i]!
       const b = solidFloorItems[j]!
-      if (a.node.parentId && b.node.parentId && a.node.parentId !== b.node.parentId) continue
-      // Shrink slightly (4cm) so flush-adjacent nightstands/consoles don't false-positive
-      const shrunkBox = {
-        minX: b.prism.aabb.minX + 0.04,
-        maxX: b.prism.aabb.maxX - 0.04,
-        minY: b.prism.aabb.minY + 0.02,
-        maxY: b.prism.aabb.maxY - 0.02,
-        minZ: b.prism.aabb.minZ + 0.04,
-        maxZ: b.prism.aabb.maxZ - 0.04,
-      }
-      if (
-        shrunkBox.minX < shrunkBox.maxX &&
-        shrunkBox.minZ < shrunkBox.maxZ &&
-        orientedPrismIntersectsAabb3(a.prism, shrunkBox)
-      ) {
+      if (a.levelId && b.levelId && a.levelId !== b.levelId) continue
+      // Symmetric exact OBB-vs-OBB SAT overlap with 4cm XZ / 2cm Y flush tolerance (thin heights <= 0.06m skip Y shrink)
+      if (orientedPrismsIntersect(a.prism, b.prism, 0.04, 0.02)) {
         findings.push({
           code: 'FRN-CLR-01',
           severity: 'error',
           category: 'clearance',
           nodeId: a.node.id,
+          relatedNodeId: b.node.id,
           roomName: a.roomName,
           message: `"${a.label}" overlaps "${b.label}" in 3D space.`,
           recommendation: 'Separate footprints by at least 0.05m (or 0.76m for an active walkway).',
@@ -203,12 +197,12 @@ export function auditSceneFurnishings(
   for (const it of items) {
     if (it.isFloorCovering || it.isCeilingMounted || it.isDeskTopItem) continue
     for (const dp of anatomy.doorPrisms) {
-      if (it.node.parentId && dp.levelId && it.node.parentId !== dp.levelId) continue
+      if (it.levelId && dp.levelId && it.levelId !== dp.levelId) continue
       const expanded = {
         minX: dp.aabb.minX - 0.45,
         maxX: dp.aabb.maxX + 0.45,
-        minY: 0,
-        maxY: 2.1,
+        minY: dp.aabb.minY,
+        maxY: dp.aabb.maxY,
         minZ: dp.aabb.minZ - 0.45,
         maxZ: dp.aabb.maxZ + 0.45,
       }
@@ -364,11 +358,26 @@ export function auditSceneFurnishings(
     }
   }
 
-  // 7. FRN-ELC-02: Outlet proximity check if krusch:electrical receptacles are present in scene
+  // 7. FRN-ELC-02: Outlet proximity check if krusch:electrical receptacles are present in scene (same level only)
   if (anatomy.outlets.length > 0) {
     for (const it of items) {
       if (it.wattageW < 50) continue
-      const minOutletM = Math.min(...anatomy.outlets.map((o) => Math.hypot(o.x - it.x, o.z - it.z)))
+      const matchingOutlets = anatomy.outlets.filter((o) =>
+        o.levelId && it.levelId ? o.levelId === it.levelId : Math.abs(o.y - it.y) <= 2.5,
+      )
+      if (matchingOutlets.length === 0) {
+        findings.push({
+          code: 'FRN-ELC-02',
+          severity: 'info',
+          category: 'electrical',
+          nodeId: it.node.id,
+          roomName: it.roomName,
+          message: `"${it.label}" (${it.wattageW}W) has no electrical receptacle on the same level.`,
+          recommendation: 'Add a duplex or recessed media receptacle within 1.8m (6 ft) in krusch:electrical.',
+        })
+        continue
+      }
+      const minOutletM = Math.min(...matchingOutlets.map((o) => Math.hypot(o.x - it.x, o.z - it.z)))
       if (minOutletM > 2.4) {
         findings.push({
           code: 'FRN-ELC-02',
@@ -427,6 +436,7 @@ export function auditSceneFurnishings(
           severity: 'warning',
           category: 'botanical',
           nodeId: a.node.id,
+          relatedNodeId: b.node.id,
           roomName: a.roomName,
           message: `Tree "${a.label}" and "${b.label}" are crowded (${round2(dist)}m apart; recommended >= ${round2(minSpacing)}m).`,
           recommendation: 'Increase spacing so mature canopies receive sunlight and airflow.',

@@ -48,6 +48,7 @@ export type FurnishingsMaterialPool = {
     roughness?: number
     metalness?: number
     opacity?: number
+    depthWrite?: boolean
     doubleSided?: boolean
     emissive?: string | number
     emissiveIntensity?: number
@@ -148,15 +149,35 @@ function buildPatternTexture(pattern: FurnishingTexturePattern, baseHex: string 
 }
 
 export function createFurnishingsMaterialPool(): FurnishingsMaterialPool {
+  const cache = new Map<string, MeshStandardMaterial>()
+
   const make: FurnishingsMaterialPool['make'] = (params) => {
+    const opacity = params.opacity ?? 1
+    const transparent = opacity < 1
+    const depthWrite = params.depthWrite ?? !transparent
+    const key = JSON.stringify([
+      params.color,
+      params.roughness ?? 0.65,
+      params.metalness ?? 0.05,
+      opacity,
+      depthWrite,
+      Boolean(params.doubleSided),
+      params.emissive ?? null,
+      params.emissive !== undefined ? (params.emissiveIntensity ?? 0.35) : null,
+      params.pattern ?? null,
+    ])
+    const cached = cache.get(key)
+    if (cached) return cached
+
     const map = params.pattern ? buildPatternTexture(params.pattern, params.color) : undefined
-    return new MeshStandardMaterial({
+    const mat = new MeshStandardMaterial({
       color: params.pattern?.startsWith('screen-') ? '#ffffff' : params.color,
       ...(map ? { map } : {}),
       roughness: params.roughness ?? 0.65,
       metalness: params.metalness ?? 0.05,
-      transparent: typeof params.opacity === 'number' && params.opacity < 1,
-      opacity: params.opacity ?? 1,
+      transparent,
+      opacity,
+      depthWrite,
       ...(params.doubleSided ? { side: DoubleSide } : {}),
       ...(params.emissive !== undefined
         ? {
@@ -165,6 +186,8 @@ export function createFurnishingsMaterialPool(): FurnishingsMaterialPool {
           }
         : {}),
     })
+    cache.set(key, mat)
+    return mat
   }
 
   return {
@@ -245,6 +268,7 @@ export function createFurnishingsMaterialPool(): FurnishingsMaterialPool {
         roughness: 0.08,
         metalness: 0.18,
         opacity,
+        depthWrite: opacity >= 1,
       }),
   }
 }

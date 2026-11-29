@@ -23,6 +23,7 @@ import {
 } from '@kruschdev/pascal-mep-kernel/anatomy'
 import {
   SQM_TO_SQFT,
+  type OrientedPrismY,
   type SceneNodeLike,
   type Vec2,
   type XzBounds2D,
@@ -71,6 +72,7 @@ export type ElectricalOutletPoint = {
   readonly id: string
   readonly levelId: string | null
   readonly x: number
+  readonly y: number
   readonly z: number
 }
 
@@ -113,10 +115,9 @@ export function extractBuildingFurnishingsAnatomy(
   targetLevelId?: string | null,
 ): BuildingFurnishingsAnatomy {
   const anatomy = compileBuildingAnatomy(nodes)
-  const levelIds = targetLevelId
+  const activeLevelIds = targetLevelId
     ? anatomy.levelIds.filter((id) => id === targetLevelId)
     : anatomy.levelIds
-  const activeLevelIds = levelIds.length > 0 ? levelIds : anatomy.levelIds
   const primaryLevelId = activeLevelIds[0] ?? null
 
   const rooms: FurnishingRoomAnalysis[] = []
@@ -265,6 +266,7 @@ export function extractBuildingFurnishingsAnatomy(
               id: node.id,
               levelId,
               x: round3(pos[0]),
+              y: round3(typeof pos[1] === 'number' && Number.isFinite(pos[1]) ? pos[1] : 0),
               z: round3(pos[2]),
             })
           }
@@ -410,6 +412,84 @@ export function findBestSolidWallForRoom(
   }
 
   return best
+}
+
+function prismXzCorners(p: OrientedPrismY, halfShrinkXZ: number): readonly (readonly [number, number])[] {
+  const sx = p.lxMax - p.lxMin > halfShrinkXZ * 2 + 0.005 ? halfShrinkXZ : 0
+  const sz = p.lzMax - p.lzMin > halfShrinkXZ * 2 + 0.005 ? halfShrinkXZ : 0
+  const lx0 = p.lxMin + sx
+  const lx1 = p.lxMax - sx
+  const lz0 = p.lzMin + sz
+  const lz1 = p.lzMax - sz
+  const { centerX, centerZ, cos, sin } = p
+  return [
+    [centerX + lx0 * cos - lz0 * sin, centerZ + lx0 * sin + lz0 * cos],
+    [centerX + lx1 * cos - lz0 * sin, centerZ + lx1 * sin + lz0 * cos],
+    [centerX + lx1 * cos - lz1 * sin, centerZ + lx1 * sin + lz1 * cos],
+    [centerX + lx0 * cos - lz1 * sin, centerZ + lx0 * sin + lz1 * cos],
+  ]
+}
+
+/**
+ * Exact symmetric OBB-vs-OBB overlap test (2D SAT in XZ on all 4 rotated axes + Y interval overlap).
+ * Optional `shrinkXZ` / `shrinkY` specify total penetration tolerances split symmetrically across both prisms
+ * while guarding thin prisms (`heightM <= 0.06` keeps full Y span so `minY < maxY` is never violated).
+ */
+export function orientedPrismsIntersect(
+  a: OrientedPrismY,
+  b: OrientedPrismY,
+  shrinkXZ = 0,
+  shrinkY = 0,
+): boolean {
+  const halfY = Math.max(0, shrinkY) / 2
+  const ayShrink = a.yMax - a.yMin > 0.06 ? halfY : 0
+  const byShrink = b.yMax - b.yMin > 0.06 ? halfY : 0
+  const aMinY = a.yMin + ayShrink
+  const aMaxY = a.yMax - ayShrink
+  const bMinY = b.yMin + byShrink
+  const bMaxY = b.yMax - byShrink
+  if (!(aMinY < aMaxY) || !(bMinY < bMaxY)) return false
+  if (aMaxY <= bMinY + 1e-9 || bMaxY <= aMinY + 1e-9) return false
+
+  // Fast AABB XZ broadphase
+  if (
+    a.aabb.maxX <= b.aabb.minX + 1e-9 ||
+    b.aabb.maxX <= a.aabb.minX + 1e-9 ||
+    a.aabb.maxZ <= b.aabb.minZ + 1e-9 ||
+    b.aabb.maxZ <= a.aabb.minZ + 1e-9
+  ) {
+    return false
+  }
+
+  const halfXZ = Math.max(0, shrinkXZ) / 2
+  const cornersA = prismXzCorners(a, halfXZ)
+  const cornersB = prismXzCorners(b, halfXZ)
+  const axes: readonly (readonly [number, number])[] = [
+    [a.cos, a.sin],
+    [-a.sin, a.cos],
+    [b.cos, b.sin],
+    [-b.sin, b.cos],
+  ]
+
+  for (const [ax, az] of axes) {
+    let minA = Number.POSITIVE_INFINITY
+    let maxA = Number.NEGATIVE_INFINITY
+    for (const [cx, cz] of cornersA) {
+      const proj = cx * ax + cz * az
+      if (proj < minA) minA = proj
+      if (proj > maxA) maxA = proj
+    }
+    let minB = Number.POSITIVE_INFINITY
+    let maxB = Number.NEGATIVE_INFINITY
+    for (const [cx, cz] of cornersB) {
+      const proj = cx * ax + cz * az
+      if (proj < minB) minB = proj
+      if (proj > maxB) maxB = proj
+    }
+    if (maxA <= minB + 1e-9 || maxB <= minA + 1e-9) return false
+  }
+
+  return true
 }
 
 export type { CanonicalWall }

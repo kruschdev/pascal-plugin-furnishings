@@ -197,6 +197,7 @@ export const ELECTRONICS_CHANNEL_ROLES = [
   'soundbar',
   'workstation',
   'source',
+  'aux',
 ] as const
 
 export type ElectronicsChannelRole = (typeof ELECTRONICS_CHANNEL_ROLES)[number]

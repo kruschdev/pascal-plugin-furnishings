@@ -13,6 +13,7 @@ import { useMemo } from 'react'
 import { furnishingsAgentOperations } from '../agent-operations'
 import { auditSceneFurnishings, getFurnishingSpec, getSwapCandidates } from '../furnishings'
 import {
+  BUDGET_TIERS,
   DOMAIN_COLORS,
   DOMAIN_LABELS,
   ELECTRONICS_FINISHES,
@@ -22,6 +23,8 @@ import {
   PLANT_SEASONS,
   POT_STYLES,
   SCREEN_STATES,
+  STYLE_PRESET_PALETTES,
+  STYLE_PRESETS,
   type SceneNodeLike,
   WOOD_FINISHES,
 } from '../furnishings/types'
@@ -42,6 +45,7 @@ export default function FurnishingsInspectorCard({ node }: { node?: AnyNode }) {
 
   const raw = node as unknown as SceneNodeLike | undefined
   const nodeType = raw?.type ?? ''
+  const isAssembly = nodeType === 'furnishings:assembly'
   const isManaged =
     nodeType === 'furnishings:item' ||
     nodeType === 'furnishings:electronics' ||
@@ -51,13 +55,88 @@ export default function FurnishingsInspectorCard({ node }: { node?: AnyNode }) {
   const spec = useMemo(() => (kind ? getFurnishingSpec(kind) : undefined), [kind])
   const siblings = useMemo(() => (kind ? getSwapCandidates(kind, 24) : []), [kind])
 
-  const nodeFindings = useMemo(() => {
-    if (!raw?.id || !isManaged) return []
-    const audit = auditSceneFurnishings(nodes as unknown as Readonly<Record<string, SceneNodeLike>>)
-    return audit.findings.filter((f) => f.nodeId === raw.id)
-  }, [nodes, raw?.id, isManaged])
+  const auditResult = useMemo(() => {
+    if (!raw?.id || (!isManaged && !isAssembly)) return null
+    return auditSceneFurnishings(nodes as unknown as Readonly<Record<string, SceneNodeLike>>)
+  }, [nodes, raw?.id, isManaged, isAssembly])
 
-  if (!raw || !isManaged) return null
+  const nodeFindings = useMemo(() => {
+    if (!raw?.id || !isManaged || !auditResult) return []
+    return auditResult.findings.filter((f) => f.nodeId === raw.id || f.relatedNodeId === raw.id)
+  }, [auditResult, raw?.id, isManaged])
+
+  if (!raw || (!isManaged && !isAssembly)) return null
+
+  if (isAssembly) {
+    const updateAssembly = (patch: Record<string, unknown>) => {
+      runAsSingleSceneHistoryStep(useScene, () => {
+        updateNodes([{ id: raw.id as AnyNode['id'], data: patch }])
+      })
+    }
+    return (
+      <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12 }}>
+        <div
+          style={{
+            padding: '6px 8px',
+            borderRadius: 6,
+            background: 'rgba(34,197,94,0.14)',
+            border: '1px solid rgba(34,197,94,0.55)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            fontWeight: 700,
+            fontSize: 11,
+          }}
+        >
+          <span>FF&E & Landscape Package</span>
+          <span>Zone {String(raw.hardinessZone ?? '7b')}</span>
+        </div>
+        <div style={{ fontWeight: 600 }}>{raw.name || 'FF&E & Landscape Staging Package'}</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: 11 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span>Style Preset</span>
+            <select
+              value={String(raw.stylePreset ?? 'mid-century')}
+              onChange={(e) => updateAssembly({ stylePreset: e.target.value })}
+              style={selectStyle}
+            >
+              {STYLE_PRESETS.map((s) => (
+                <option key={s} value={s}>{STYLE_PRESET_PALETTES[s].label}</option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span>Budget Tier</span>
+            <select
+              value={String(raw.budgetTier ?? 'mid-tier')}
+              onChange={(e) => updateAssembly({ budgetTier: e.target.value })}
+              style={selectStyle}
+            >
+              {BUDGET_TIERS.map((t) => (
+                <option key={t} value={t}>{t}</option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 2, gridColumn: '1 / -1' }}>
+            <span>Botanical Season</span>
+            <select
+              value={String(raw.season ?? 'summer')}
+              onChange={(e) => updateAssembly({ season: e.target.value })}
+              style={selectStyle}
+            >
+              {PLANT_SEASONS.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {auditResult && (
+          <div style={{ fontSize: 11, opacity: 0.85 }}>
+            Scene Audit: <strong>{auditResult.errorCount}</strong> error(s), <strong>{auditResult.warningCount}</strong> warning(s) across {auditResult.totalItemsAudited} item(s).
+          </div>
+        )}
+      </div>
+    )
+  }
 
   const applySwap = (patchInput: Record<string, unknown>) => {
     const currentNodes = useScene.getState().nodes

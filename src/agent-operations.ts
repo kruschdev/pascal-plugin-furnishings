@@ -61,6 +61,25 @@ function sanitizeCustomGlb(raw: unknown): string | undefined {
   return trimmed
 }
 
+function finiteCoord(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) ? round3(value) : round3(fallback)
+}
+
+function boundedDim(value: unknown, fallback: number, min: number, max: number): number {
+  const raw = typeof value === 'number' && Number.isFinite(value) ? value : fallback
+  return round3(Math.min(max, Math.max(min, raw)))
+}
+
+function boundedQty(value: unknown, max: number): number {
+  const raw = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 1
+  return Math.min(max, Math.max(1, raw))
+}
+
+function nonNegNum(value: unknown, fallback: number, max = Number.POSITIVE_INFINITY): number {
+  const raw = typeof value === 'number' && Number.isFinite(value) ? value : fallback
+  return Math.min(max, Math.max(0, raw))
+}
+
 export type FurnishingsOpChanges = {
   create?: Array<{ node: AnyNode; parentId: string }>
   update?: Array<{ id: string; patch: Record<string, unknown> }>
@@ -177,8 +196,14 @@ export const furnishingsAgentOperations = {
     const name = typeof input.name === 'string' && input.name.trim() ? input.name.trim() : spec.label
     const pos = Array.isArray(input.position) ? input.position : [0, spec.defaultElevationM, 0]
 
-    const posY = round3(Number(pos[1] ?? spec.defaultElevationM))
-    const electricalDemand = buildFurnishingElectricalDemand(spec, { elevationM: posY })
+    const posX = finiteCoord(pos[0], 0)
+    const posY = finiteCoord(pos[1], spec.defaultElevationM)
+    const posZ = finiteCoord(pos[2], 0)
+    const qty = boundedQty(input.quantity, 200)
+    const electricalDemand = buildFurnishingElectricalDemand(spec, {
+      wattageW: Math.max(0, spec.wattageW) * qty,
+      elevationM: posY,
+    })
 
     const node = {
       object: 'node',
@@ -189,19 +214,21 @@ export const furnishingsAgentOperations = {
       visible: true,
       metadata: {},
       itemKind: spec.kind,
-      position: [round3(Number(pos[0] ?? 0)), posY, round3(Number(pos[2] ?? 0))],
-      rotation: round3(typeof input.rotation === 'number' && Number.isFinite(input.rotation) ? input.rotation : 0),
+      position: [posX, posY, posZ],
+      rotation: finiteCoord(input.rotation, 0),
       roomName,
       stylePreset,
       woodFinish: input.woodFinish ?? palette.woodFinish,
       fabricFinish: input.fabricFinish ?? palette.fabricFinish,
       metalFinish: input.metalFinish ?? palette.metalFinish,
-      widthM: typeof input.widthM === 'number' && Number.isFinite(input.widthM) ? round3(input.widthM) : spec.widthM,
-      depthM: typeof input.depthM === 'number' && Number.isFinite(input.depthM) ? round3(input.depthM) : spec.depthM,
-      heightM: typeof input.heightM === 'number' && Number.isFinite(input.heightM) ? round3(input.heightM) : spec.heightM,
-      quantity: typeof input.quantity === 'number' && input.quantity >= 1 ? Math.round(input.quantity) : 1,
+      widthM: boundedDim(input.widthM, spec.widthM, 0.15, 10),
+      depthM: boundedDim(input.depthM, spec.depthM, 0.03, 10),
+      heightM: boundedDim(input.heightM, spec.heightM, 0.01, 6),
+      quantity: qty,
       ...(electricalDemand ? { electricalDemand } : {}),
-      ...(typeof input.unitPriceOverrideUsd === 'number' && Number.isFinite(input.unitPriceOverrideUsd)
+      ...(typeof input.unitPriceOverrideUsd === 'number' &&
+      Number.isFinite(input.unitPriceOverrideUsd) &&
+      input.unitPriceOverrideUsd >= 0
         ? { unitPriceOverrideUsd: input.unitPriceOverrideUsd }
         : {}),
       ...(typeof input.customSku === 'string' && input.customSku.trim() ? { customSku: input.customSku.trim() } : {}),
@@ -236,11 +263,21 @@ export const furnishingsAgentOperations = {
     const roomName = String(input.roomName ?? 'Living Room')
     const name = typeof input.name === 'string' && input.name.trim() ? input.name.trim() : spec.label
     const pos = Array.isArray(input.position) ? input.position : [0, spec.defaultElevationM, 0]
-    const wattageW =
-      typeof input.wattageW === 'number' && Number.isFinite(input.wattageW) ? input.wattageW : spec.wattageW
+    const wattageW = nonNegNum(input.wattageW, spec.wattageW, 4000)
+    const qty = boundedQty(input.quantity, 100)
 
-    const posY = round3(Number(pos[1] ?? spec.defaultElevationM))
-    const electricalDemand = buildFurnishingElectricalDemand(spec, { wattageW, elevationM: posY })
+    const posX = finiteCoord(pos[0], 0)
+    const posY = finiteCoord(pos[1], spec.defaultElevationM)
+    const posZ = finiteCoord(pos[2], 0)
+    const electricalDemand = buildFurnishingElectricalDemand(spec, {
+      wattageW: wattageW * qty,
+      elevationM: posY,
+    })
+
+    const resolvedScreenDiag =
+      typeof input.screenDiagonalIn === 'number' && Number.isFinite(input.screenDiagonalIn)
+        ? Math.min(150, Math.max(13, input.screenDiagonalIn))
+        : spec.defaultScreenDiagonalIn
 
     const node = {
       object: 'node',
@@ -251,24 +288,23 @@ export const furnishingsAgentOperations = {
       visible: true,
       metadata: {},
       itemKind: spec.kind,
-      position: [round3(Number(pos[0] ?? 0)), posY, round3(Number(pos[2] ?? 0))],
-      rotation: round3(typeof input.rotation === 'number' && Number.isFinite(input.rotation) ? input.rotation : 0),
+      position: [posX, posY, posZ],
+      rotation: finiteCoord(input.rotation, 0),
       roomName,
-      screenDiagonalIn:
-        typeof input.screenDiagonalIn === 'number' && Number.isFinite(input.screenDiagonalIn)
-          ? input.screenDiagonalIn
-          : (spec.defaultScreenDiagonalIn ?? 65),
+      ...(resolvedScreenDiag !== undefined ? { screenDiagonalIn: resolvedScreenDiag } : {}),
       mountStyle: input.mountStyle ?? spec.defaultMountStyle ?? 'stand',
       finish: input.finish ?? 'matte-black',
       widthM: spec.widthM,
       depthM: spec.depthM,
       heightM: spec.heightM,
       wattageW,
-      channelRole: input.channelRole ?? spec.defaultChannelRole ?? 'display',
+      channelRole: input.channelRole ?? spec.defaultChannelRole ?? 'aux',
       screenState: input.screenState ?? 'ambient',
-      quantity: typeof input.quantity === 'number' && input.quantity >= 1 ? Math.round(input.quantity) : 1,
+      quantity: qty,
       ...(electricalDemand ? { electricalDemand } : {}),
-      ...(typeof input.unitPriceOverrideUsd === 'number' && Number.isFinite(input.unitPriceOverrideUsd)
+      ...(typeof input.unitPriceOverrideUsd === 'number' &&
+      Number.isFinite(input.unitPriceOverrideUsd) &&
+      input.unitPriceOverrideUsd >= 0
         ? { unitPriceOverrideUsd: input.unitPriceOverrideUsd }
         : {}),
       ...(typeof input.customSku === 'string' && input.customSku.trim() ? { customSku: input.customSku.trim() } : {}),
@@ -306,7 +342,12 @@ export const furnishingsAgentOperations = {
       typeof input.species === 'string' && input.species.trim()
         ? input.species.trim()
         : (spec.defaultSpecies ?? spec.label)
-    const pos = Array.isArray(input.position) ? input.position : [0, 0, 0]
+    const pos = Array.isArray(input.position) ? input.position : [0, spec.defaultElevationM, 0]
+    const qty = boundedQty(input.quantity, 200)
+    const seed =
+      typeof input.seed === 'number' && Number.isFinite(input.seed)
+        ? Math.min(999999, Math.max(1, Math.round(input.seed)))
+        : 42
 
     const node = {
       object: 'node',
@@ -317,22 +358,21 @@ export const furnishingsAgentOperations = {
       visible: true,
       metadata: {},
       plantKind: spec.kind,
-      position: [round3(Number(pos[0] ?? 0)), round3(Number(pos[1] ?? 0)), round3(Number(pos[2] ?? 0))],
-      rotation: round3(typeof input.rotation === 'number' && Number.isFinite(input.rotation) ? input.rotation : 0),
+      position: [finiteCoord(pos[0], 0), finiteCoord(pos[1], spec.defaultElevationM), finiteCoord(pos[2], 0)],
+      rotation: finiteCoord(input.rotation, 0),
       zoneName,
       placement: input.placement ?? spec.defaultPlacement ?? 'in-ground',
       species,
       maturity: input.maturity ?? 'mature',
       season: input.season ?? 'summer',
       potStyle: input.potStyle ?? spec.defaultPotStyle ?? 'none',
-      heightM: typeof input.heightM === 'number' && Number.isFinite(input.heightM) ? round3(input.heightM) : spec.heightM,
-      canopyRadiusM:
-        typeof input.canopyRadiusM === 'number' && Number.isFinite(input.canopyRadiusM)
-          ? round3(input.canopyRadiusM)
-          : round3(spec.widthM / 2),
-      seed: typeof input.seed === 'number' && Number.isFinite(input.seed) ? Math.max(1, Math.round(input.seed)) : 42,
-      quantity: typeof input.quantity === 'number' && input.quantity >= 1 ? Math.round(input.quantity) : 1,
-      ...(typeof input.unitPriceOverrideUsd === 'number' && Number.isFinite(input.unitPriceOverrideUsd)
+      heightM: boundedDim(input.heightM, spec.heightM, 0.2, 25),
+      canopyRadiusM: boundedDim(input.canopyRadiusM, spec.widthM / 2, 0.12, 12),
+      seed,
+      quantity: qty,
+      ...(typeof input.unitPriceOverrideUsd === 'number' &&
+      Number.isFinite(input.unitPriceOverrideUsd) &&
+      input.unitPriceOverrideUsd >= 0
         ? { unitPriceOverrideUsd: input.unitPriceOverrideUsd }
         : {}),
       ...(typeof input.customSku === 'string' && input.customSku.trim() ? { customSku: input.customSku.trim() } : {}),
@@ -369,6 +409,13 @@ export const furnishingsAgentOperations = {
     }
 
     const patch: Record<string, unknown> = {}
+    const suppliedGlbUrl = sanitizeCustomGlb(input.customGlbUrl)
+    const suppliedSku = typeof input.customSku === 'string' && input.customSku.trim() ? input.customSku.trim() : undefined
+    const suppliedBrand = typeof input.customBrand === 'string' && input.customBrand.trim() ? input.customBrand.trim() : undefined
+    const existingPosY =
+      Array.isArray(existing.position) && typeof existing.position[1] === 'number' && Number.isFinite(existing.position[1])
+        ? existing.position[1]
+        : undefined
 
     if (typeof input.newKind === 'string' && input.newKind.trim()) {
       const targetSpec = getFurnishingSpec(input.newKind.trim())
@@ -378,12 +425,18 @@ export const furnishingsAgentOperations = {
           `Cannot swap ${existing.type} to "${input.newKind}": incompatible or unknown catalog kind.`,
         )
       }
+      const posY = existingPosY ?? targetSpec.defaultElevationM
       patch.name = targetSpec.label
-      // Clear stale unitPriceOverrideUsd on kind swap unless explicitly supplied
+      // Clear stale price override & custom asset/brand/SKU overrides on kind swap unless explicitly supplied
       patch.unitPriceOverrideUsd =
-        typeof input.unitPriceOverrideUsd === 'number' && Number.isFinite(input.unitPriceOverrideUsd)
+        typeof input.unitPriceOverrideUsd === 'number' &&
+        Number.isFinite(input.unitPriceOverrideUsd) &&
+        input.unitPriceOverrideUsd >= 0
           ? input.unitPriceOverrideUsd
           : undefined
+      patch.customGlbUrl = suppliedGlbUrl ?? undefined
+      patch.customSku = suppliedSku ?? undefined
+      patch.customBrand = suppliedBrand ?? undefined
 
       if (existing.type === 'furnishings:plant') {
         patch.plantKind = targetSpec.kind
@@ -393,21 +446,27 @@ export const furnishingsAgentOperations = {
         patch.placement = targetSpec.defaultPlacement ?? 'in-ground'
         patch.potStyle = input.potStyle ?? targetSpec.defaultPotStyle ?? 'none'
       } else if (existing.type === 'furnishings:electronics') {
+        const qty = boundedQty(existing.quantity, 100)
+        const unitWattageW = Math.max(0, targetSpec.wattageW)
         patch.itemKind = targetSpec.kind
         patch.widthM = targetSpec.widthM
         patch.depthM = targetSpec.depthM
         patch.heightM = targetSpec.heightM
-        patch.wattageW = targetSpec.wattageW
+        patch.wattageW = unitWattageW
         patch.mountStyle = targetSpec.defaultMountStyle ?? 'stand'
-        patch.channelRole = targetSpec.defaultChannelRole ?? 'display'
-        if (targetSpec.defaultScreenDiagonalIn) {
-          patch.screenDiagonalIn = targetSpec.defaultScreenDiagonalIn
-        }
+        patch.channelRole = targetSpec.defaultChannelRole ?? 'aux'
+        patch.screenDiagonalIn = targetSpec.defaultScreenDiagonalIn ?? undefined
+        patch.electricalDemand =
+          buildFurnishingElectricalDemand(targetSpec, { wattageW: unitWattageW * qty, elevationM: posY }) ?? undefined
       } else {
+        const qty = boundedQty(existing.quantity, 200)
+        const unitWattageW = Math.max(0, targetSpec.wattageW)
         patch.itemKind = targetSpec.kind
         patch.widthM = targetSpec.widthM
         patch.depthM = targetSpec.depthM
         patch.heightM = targetSpec.heightM
+        patch.electricalDemand =
+          buildFurnishingElectricalDemand(targetSpec, { wattageW: unitWattageW * qty, elevationM: posY }) ?? undefined
       }
     }
 
@@ -419,7 +478,7 @@ export const furnishingsAgentOperations = {
     } else if (existing.type === 'furnishings:electronics') {
       if (input.electronicsFinish) patch.finish = input.electronicsFinish
       if (typeof input.screenDiagonalIn === 'number' && Number.isFinite(input.screenDiagonalIn)) {
-        patch.screenDiagonalIn = input.screenDiagonalIn
+        patch.screenDiagonalIn = Math.min(150, Math.max(13, input.screenDiagonalIn))
       }
       if (input.screenState) patch.screenState = input.screenState
     } else if (existing.type === 'furnishings:plant') {
@@ -431,10 +490,14 @@ export const furnishingsAgentOperations = {
     if (
       !('unitPriceOverrideUsd' in patch) &&
       typeof input.unitPriceOverrideUsd === 'number' &&
-      Number.isFinite(input.unitPriceOverrideUsd)
+      Number.isFinite(input.unitPriceOverrideUsd) &&
+      input.unitPriceOverrideUsd >= 0
     ) {
       patch.unitPriceOverrideUsd = input.unitPriceOverrideUsd
     }
+    if (!('customGlbUrl' in patch) && suppliedGlbUrl !== undefined) patch.customGlbUrl = suppliedGlbUrl
+    if (!('customSku' in patch) && suppliedSku !== undefined) patch.customSku = suppliedSku
+    if (!('customBrand' in patch) && suppliedBrand !== undefined) patch.customBrand = suppliedBrand
 
     return {
       result: {

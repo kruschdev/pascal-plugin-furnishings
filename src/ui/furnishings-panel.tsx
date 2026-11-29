@@ -11,6 +11,7 @@ import { openEditorView, useScene, useViewer } from '@pascal-app/editor'
 import { useMemo, useState } from 'react'
 import { furnishingsAgentOperations } from '../agent-operations'
 import {
+  FURNISHINGS_CATALOG,
   auditSceneFurnishings,
   buildFurnishingsBom,
   buildFurnishingsSchedule,
@@ -59,6 +60,7 @@ function resolveActiveLevel(nodes: Readonly<Record<string, AnyNode>>, selectedLe
 export default function FurnishingsHostPanel() {
   const nodes = useScene((s) => s.nodes)
   const createNodes = useScene((s) => s.createNodes)
+  const updateNodes = useScene((s) => s.updateNodes)
   const deleteNodes = useScene((s) => s.deleteNodes)
   const selectedLevelId = useViewer((s) => s.selection.levelId)
 
@@ -77,6 +79,8 @@ export default function FurnishingsHostPanel() {
     placeX,
     placeZ,
     placeRotDeg,
+    markupPct,
+    salesTaxPct,
     setStylePreset,
     setBudgetTier,
     setSeason,
@@ -97,16 +101,33 @@ export default function FurnishingsHostPanel() {
   const [lastPlacedId, setLastPlacedId] = useState<string | null>(null)
 
   const sceneRec = nodes as unknown as Readonly<Record<string, SceneNodeLike>>
-  const schedule = useMemo(() => buildFurnishingsSchedule(sceneRec), [sceneRec])
-  const bom = useMemo(() => buildFurnishingsBom(sceneRec, { schedule }), [sceneRec, schedule])
+  const schedule = useMemo(
+    () => buildFurnishingsSchedule(sceneRec, { budgetTier, stylePreset, season }),
+    [sceneRec, budgetTier, stylePreset, season],
+  )
+  const bom = useMemo(
+    () => buildFurnishingsBom(sceneRec, { markupPct, salesTaxPct, schedule }),
+    [sceneRec, markupPct, salesTaxPct, schedule],
+  )
   const audit = useMemo(() => auditSceneFurnishings(sceneRec), [sceneRec])
+
+  const syncAssemblySettings = (
+    patch: Partial<{ stylePreset: StylePreset; budgetTier: BudgetTier; season: PlantSeason }>,
+  ) => {
+    const allNodes = Object.values(useScene.getState().nodes) as unknown as SceneNodeLike[]
+    const assembly = allNodes.find((n) => n.type === 'furnishings:assembly')
+    if (!assembly) return
+    runAsSingleSceneHistoryStep(useScene, () => {
+      updateNodes([{ id: assembly.id as AnyNode['id'], data: patch as Partial<AnyNode> }])
+    })
+  }
 
   const catalogMatches = useMemo(
     () =>
       searchFurnishingsCatalog({
         query: searchQuery,
         domain: activeDomain,
-        limit: 80,
+        limit: FURNISHINGS_CATALOG.length,
       }),
     [searchQuery, activeDomain],
   )
@@ -282,7 +303,15 @@ export default function FurnishingsHostPanel() {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11 }}>
             <span>Style Preset</span>
-            <select value={stylePreset} onChange={(e) => setStylePreset(e.target.value as StylePreset)} style={inputStyle}>
+            <select
+              value={stylePreset}
+              onChange={(e) => {
+                const next = e.target.value as StylePreset
+                setStylePreset(next)
+                syncAssemblySettings({ stylePreset: next })
+              }}
+              style={inputStyle}
+            >
               {STYLE_PRESETS.map((s) => (
                 <option key={s} value={s}>
                   {STYLE_PRESET_PALETTES[s].label}
@@ -292,7 +321,15 @@ export default function FurnishingsHostPanel() {
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11 }}>
             <span>Season</span>
-            <select value={season} onChange={(e) => setSeason(e.target.value as PlantSeason)} style={inputStyle}>
+            <select
+              value={season}
+              onChange={(e) => {
+                const next = e.target.value as PlantSeason
+                setSeason(next)
+                syncAssemblySettings({ season: next })
+              }}
+              style={inputStyle}
+            >
               {PLANT_SEASONS.map((s) => (
                 <option key={s} value={s}>
                   {s[0]!.toUpperCase() + s.slice(1)}
@@ -303,7 +340,15 @@ export default function FurnishingsHostPanel() {
         </div>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11 }}>
           <span>Budget Tier</span>
-          <select value={budgetTier} onChange={(e) => setBudgetTier(e.target.value as BudgetTier)} style={inputStyle}>
+          <select
+            value={budgetTier}
+            onChange={(e) => {
+              const next = e.target.value as BudgetTier
+              setBudgetTier(next)
+              syncAssemblySettings({ budgetTier: next })
+            }}
+            style={inputStyle}
+          >
             {BUDGET_TIERS.map((t) => (
               <option key={t} value={t}>
                 {t}
@@ -445,11 +490,11 @@ export default function FurnishingsHostPanel() {
         </div>
       )}
 
-      {/* Searchable 75-Item Catalog */}
+      {/* Searchable Catalog */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <input
           type="search"
-          placeholder="Search 75 furnishings, TVs, speakers, trees, bushes..."
+          placeholder={`Search ${FURNISHINGS_CATALOG.length} furnishings, TVs, speakers, trees, bushes...`}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           style={inputStyle}
@@ -459,7 +504,7 @@ export default function FurnishingsHostPanel() {
           onChange={(e) => setActiveDomain(e.target.value as FurnishingDomain | '')}
           style={inputStyle}
         >
-          <option value="">All 7 Domains (75 items — No Cabinetry)</option>
+          <option value="">{`All 7 Domains (${FURNISHINGS_CATALOG.length} items — No Cabinetry)`}</option>
           {FURNISHING_DOMAINS.map((dom) => (
             <option key={dom} value={dom}>
               {DOMAIN_LABELS[dom]}

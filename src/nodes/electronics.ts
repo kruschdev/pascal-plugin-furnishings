@@ -32,14 +32,14 @@ export const FurnishingsElectronicsNode = BaseNode.extend({
   position: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]).default([0, 1.05, 0]),
   rotation: z.number().finite().default(0),
   roomName: z.string().default('Living Room'),
-  screenDiagonalIn: z.number().finite().min(13).max(150).default(65),
+  screenDiagonalIn: z.number().finite().min(13).max(150).optional(),
   mountStyle: z.enum(ELECTRONICS_MOUNT_STYLES).default('wall-mount'),
   finish: z.enum(ELECTRONICS_FINISHES).default('matte-black'),
   widthM: z.number().finite().min(0.12).max(5).default(1.45),
   depthM: z.number().finite().min(0.03).max(2).default(0.06),
   heightM: z.number().finite().min(0.05).max(3).default(0.83),
   wattageW: z.number().finite().min(0).max(4000).default(165),
-  channelRole: z.enum(ELECTRONICS_CHANNEL_ROLES).default('display'),
+  channelRole: z.enum(ELECTRONICS_CHANNEL_ROLES).default('aux'),
   screenState: z.enum(SCREEN_STATES).default('ambient'),
   quantity: z.number().int().min(1).max(100).default(1),
   unitPriceOverrideUsd: z.number().finite().min(0).optional(),
@@ -57,9 +57,12 @@ export type FurnishingsElectronicsNode = z.infer<typeof FurnishingsElectronicsNo
 
 export function getFurnishingsElectronicsPorts(node: FurnishingsElectronicsNode): NodePort[] {
   const [x, y, zPos] = node.position
+  const r = typeof node.rotation === 'number' && Number.isFinite(node.rotation) ? node.rotation : 0
+  const dirX = Math.abs(-Math.sin(r)) < 1e-12 ? 0 : -Math.sin(r)
+  const dirZ = Math.abs(-Math.cos(r)) < 1e-12 ? 0 : -Math.cos(r)
   return [
     { id: 'power-in', position: [x, y, zPos], direction: [0, -1, 0], diameter: 0.03, system: 'electrical' },
-    { id: 'signal-av', position: [x, y + node.heightM * 0.3, zPos], direction: [0, 0, -1], diameter: 0.02, system: 'av' },
+    { id: 'signal-av', position: [x, y + node.heightM * 0.3, zPos], direction: [dirX, 0, dirZ], diameter: 0.02, system: 'av' },
   ]
 }
 

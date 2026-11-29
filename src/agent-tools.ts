@@ -5,6 +5,7 @@
 
 import type { PluginAgentTools } from '@pascal-app/core/agent-tools'
 import { z } from 'zod'
+import { FURNISHINGS_CATALOG } from './furnishings/catalog'
 import {
   BUDGET_TIERS,
   ELECTRONICS_CHANNEL_ROLES,
@@ -29,14 +30,14 @@ export const furnishingsAgentTools: PluginAgentTools = {
   apiVersion: 1,
   version: '0.1.0',
   instructions:
-    'FF&E, Consumer Electronics/AV/Workstations, Soft Goods, Outdoor Living, and Procedural Botanicals & Landscape Plants plugin (75 curated non-cabinetry item kinds across 7 domains: Seating, Tables & Desks, Beds & Freestanding Storage, TVs/Audio/Computers, Rugs/Lamps/Decor, Outdoor/Patio, and Trees/Bushes/Hedges/Houseplants). Coordinates plug-in electrical loads with krusch:electrical and excludes built-in cabinetry.',
+    `FF&E, Consumer Electronics/AV/Workstations, Soft Goods, Outdoor Living, and Procedural Botanicals & Landscape Plants plugin (${FURNISHINGS_CATALOG.length} curated non-cabinetry item kinds across 7 domains: Seating, Tables & Desks, Beds & Freestanding Storage, TVs/Audio/Computers, Rugs/Lamps/Decor, Outdoor/Patio, and Trees/Bushes/Hedges/Houseplants). Coordinates plug-in electrical loads with krusch:electrical and excludes built-in cabinetry.`,
   skills: [
     {
       name: 'furnishings-staging-landscaping',
       summary: 'Stage rooms with furniture, TVs, speakers, computers, houseplants, and exterior trees/bushes, then audit clearances & export CSI Div 12/27/32 BOM',
       body: [
         '1. Run `furnishings_autopopulate` to stage all detected rooms and exterior yard beds with style-coherent furniture, AV/computers, houseplants, and landscape trees/bushes.',
-        '2. Search the 75-item catalog via `furnishings_search_catalog` and place individual items using `furnishings_place_item`, `furnishings_place_electronics`, or `furnishings_place_plant`.',
+        `2. Search the ${FURNISHINGS_CATALOG.length}-item catalog via \`furnishings_search_catalog\` and place individual items using \`furnishings_place_item\`, \`furnishings_place_electronics\`, or \`furnishings_place_plant\`.`,
         '3. Swap finishes, species, screen sizes, or compatible sibling items live with `furnishings_swap_item`.',
         '4. Run `furnishings_audit_layout` to check overlaps, door egress clearances, TV viewing distance, stereo symmetry, 15A branch circuit loads, and tree-to-foundation clearance.',
         '5. Run `furnishings_generate_schedule` to produce the room staging schedule, electrical load handoff, botanical schedule, and CSI Div 12/27/32 priced BOM CSV.',
@@ -66,7 +67,7 @@ export const furnishingsAgentTools: PluginAgentTools = {
     },
     {
       name: 'furnishings_search_catalog',
-      title: 'Search 75 furnishings, electronics & botanical plant kinds',
+      title: `Search ${FURNISHINGS_CATALOG.length} furnishings, electronics & botanical plant kinds`,
       description:
         'Search the curated non-cabinetry catalog by keyword or domain (seating, tables-desks, beds-storage, electronics-av, soft-goods-decor, outdoor-patio, trees-plants).',
       runsIn: 'operation',
@@ -89,7 +90,7 @@ export const furnishingsAgentTools: PluginAgentTools = {
         levelId: z.string().optional(),
         itemKind: z.string().default('sofa-3seat'),
         name: z.string().optional(),
-        position: Vec3.default([0, 0, 0]),
+        position: Vec3.optional(),
         rotation: z.number().finite().default(0),
         roomName: z.string().default('Living Room'),
         stylePreset: z.enum(STYLE_PRESETS).default('mid-century'),
@@ -118,7 +119,7 @@ export const furnishingsAgentTools: PluginAgentTools = {
         levelId: z.string().optional(),
         itemKind: z.string().default('tv-oled-wall'),
         name: z.string().optional(),
-        position: Vec3.default([0, 1.05, 0]),
+        position: Vec3.optional(),
         rotation: z.number().finite().default(0),
         roomName: z.string().default('Living Room'),
         screenDiagonalIn: z.number().finite().min(13).max(150).optional(),
@@ -146,7 +147,7 @@ export const furnishingsAgentTools: PluginAgentTools = {
         levelId: z.string().optional(),
         plantKind: z.string().default('tree-oak-deciduous'),
         name: z.string().optional(),
-        position: Vec3.default([0, 0, 0]),
+        position: Vec3.optional(),
         rotation: z.number().finite().default(0),
         zoneName: z.string().default('Yard'),
         placement: z.enum(PLANT_PLACEMENTS).optional(),
@@ -185,6 +186,9 @@ export const furnishingsAgentTools: PluginAgentTools = {
         season: z.enum(PLANT_SEASONS).optional(),
         potStyle: z.enum(POT_STYLES).optional(),
         unitPriceOverrideUsd: z.number().finite().min(0).optional(),
+        customSku: z.string().optional(),
+        customBrand: z.string().optional(),
+        customGlbUrl: z.string().optional(),
       },
       annotations: { destructiveHint: false, idempotentHint: true },
     },

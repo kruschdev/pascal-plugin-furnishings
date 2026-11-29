@@ -13,13 +13,15 @@ import {
   orientedPrismIntersectsAabb3,
   type OrientedPrismY,
 } from '@kruschdev/pascal-mep-kernel'
-import { pointInPolygon2D } from '@kruschdev/pascal-mep-kernel/anatomy'
+import { belongsToLevel, pointInPolygon2D } from '@kruschdev/pascal-mep-kernel/anatomy'
 import { buildFurnishingElectricalDemand, getFurnishingSpec } from './catalog'
 import {
   type FurnishingRoomAnalysis,
   extractBuildingFurnishingsAnatomy,
   findBestSolidWallForRoom,
+  findContainingRoom,
   minDistanceToExteriorWallM,
+  orientedPrismsIntersect,
 } from './geometry'
 import {
   type BudgetTier,
@@ -99,7 +101,7 @@ export function planFurnishingsAutoPopulate(
   if (clearExisting) {
     for (const n of Object.values(nodes)) {
       if (!MANAGED_TYPES.has(n.type)) continue
-      if (options.levelId && n.parentId && n.parentId !== options.levelId) continue
+      if (options.levelId && !belongsToLevel(nodes, n, options.levelId)) continue
       deleteIds.push(n.id)
     }
   }
@@ -152,9 +154,9 @@ export function planFurnishingsAutoPopulate(
   const isDoorBlockedPoint = (levelId: string, x: number, z: number, padM = 0.65): boolean => {
     for (const dp of anatomy.doorPrisms) {
       if (dp.levelId !== levelId) continue
-      const cx = (dp.aabb.minX + dp.aabb.maxX) / 2
-      const cz = (dp.aabb.minZ + dp.aabb.maxZ) / 2
-      if (Math.hypot(x - cx, z - cz) < padM) return true
+      const dx = Math.max(dp.aabb.minX - x, 0, x - dp.aabb.maxX)
+      const dz = Math.max(dp.aabb.minZ - z, 0, z - dp.aabb.maxZ)
+      if (Math.hypot(dx, dz) < padM) return true
     }
     return false
   }
@@ -165,8 +167,8 @@ export function planFurnishingsAutoPopulate(
       const expanded = {
         minX: dp.aabb.minX - marginM,
         maxX: dp.aabb.maxX + marginM,
-        minY: 0,
-        maxY: 2.1,
+        minY: dp.aabb.minY,
+        maxY: dp.aabb.maxY,
         minZ: dp.aabb.minZ - marginM,
         maxZ: dp.aabb.maxZ + marginM,
       }
@@ -211,13 +213,16 @@ export function planFurnishingsAutoPopulate(
       if (!params.ignoreCollision) {
         for (const placed of placedPrisms) {
           if (placed.levelId !== params.levelId) continue
-          if (orientedPrismIntersectsAabb3(placed.prism, candidatePrism.aabb)) return
+          if (orientedPrismsIntersect(placed.prism, candidatePrism)) return
         }
         placedPrisms.push({ levelId: params.levelId, prism: candidatePrism })
       }
     }
     furnitureItems += 1
-    const electricalDemand = buildFurnishingElectricalDemand(spec, { elevationM: fy })
+    const electricalDemand = buildFurnishingElectricalDemand(spec, {
+      wattageW: Math.max(0, spec.wattageW),
+      elevationM: fy,
+    })
     create.push({
       parentId: params.levelId,
       node: {
@@ -260,9 +265,33 @@ export function planFurnishingsAutoPopulate(
   }) => {
     const spec = getFurnishingSpec(params.kind)
     if (!spec) return
-    electronicsItems += 1
     const ey = round3(params.y ?? spec.defaultElevationM)
-    const electricalDemand = buildFurnishingElectricalDemand(spec, { wattageW: spec.wattageW, elevationM: ey })
+    const mountStyle = spec.defaultMountStyle ?? 'stand'
+    const isFloorStanding = ey === 0 && (mountStyle === 'floor' || mountStyle === 'stand')
+    if (isFloorStanding) {
+      const candidatePrism = createOrientedPrismY({
+        centerX: params.x,
+        centerZ: params.z,
+        cos: Math.cos(params.rotation),
+        sin: Math.sin(params.rotation),
+        lxMin: -spec.widthM / 2,
+        lxMax: spec.widthM / 2,
+        lzMin: -spec.depthM / 2,
+        lzMax: spec.depthM / 2,
+        yMin: ey,
+        yMax: ey + spec.heightM,
+      })
+      if (prismHitsDoorSwing(params.levelId, candidatePrism)) return
+      for (const placed of placedPrisms) {
+        if (placed.levelId !== params.levelId) continue
+        if (orientedPrismsIntersect(placed.prism, candidatePrism)) return
+      }
+      placedPrisms.push({ levelId: params.levelId, prism: candidatePrism })
+    }
+    electronicsItems += 1
+    const wattageW = Math.max(0, spec.wattageW)
+    const electricalDemand = buildFurnishingElectricalDemand(spec, { wattageW, elevationM: ey })
+    const resolvedScreenDiagonalIn = params.screenDiagonalIn ?? spec.defaultScreenDiagonalIn
     create.push({
       parentId: params.levelId,
       node: {
@@ -277,14 +306,14 @@ export function planFurnishingsAutoPopulate(
         position: [round3(params.x), ey, round3(params.z)],
         rotation: round3(params.rotation),
         roomName: params.roomName,
-        screenDiagonalIn: params.screenDiagonalIn ?? spec.defaultScreenDiagonalIn ?? 65,
-        mountStyle: spec.defaultMountStyle ?? 'stand',
+        ...(resolvedScreenDiagonalIn !== undefined ? { screenDiagonalIn: resolvedScreenDiagonalIn } : {}),
+        mountStyle,
         finish: palette.electronicsFinish,
         widthM: spec.widthM,
         depthM: spec.depthM,
         heightM: spec.heightM,
-        wattageW: spec.wattageW,
-        channelRole: params.channelRole ?? spec.defaultChannelRole ?? 'display',
+        wattageW,
+        channelRole: params.channelRole ?? spec.defaultChannelRole ?? 'aux',
         screenState: params.screenState ?? 'ambient',
         quantity: 1,
         ...(electricalDemand ? { electricalDemand } : {}),
@@ -301,6 +330,7 @@ export function planFurnishingsAutoPopulate(
     rotation?: number
     zoneName: string
     isOutdoor: boolean
+    registerCollision?: boolean
     maturity?: 'sapling' | 'juvenile' | 'mature' | 'specimen'
     seed: number
   }) => {
@@ -320,6 +350,13 @@ export function planFurnishingsAutoPopulate(
       yMax: spec.heightM,
     })
     if (prismHitsDoorSwing(params.levelId, plantPrism)) return
+    if (!params.isOutdoor || params.registerCollision) {
+      for (const placed of placedPrisms) {
+        if (placed.levelId !== params.levelId) continue
+        if (orientedPrismsIntersect(placed.prism, plantPrism)) return
+      }
+      placedPrisms.push({ levelId: params.levelId, prism: plantPrism })
+    }
     if (params.isOutdoor) outdoorPlants += 1
     else indoorPlants += 1
     create.push({
@@ -367,7 +404,6 @@ export function planFurnishingsAutoPopulate(
     const insideRoom = (x: number, z: number): boolean => pointInPolygon2D(x, z, room.polygon)
 
     if (room.kind === 'living' || room.kind === 'media') {
-      roomsStaged += 1
       const isMedia = room.kind === 'media'
       // Media wall (console + OLED TV + soundbar or 5.1 speakers)
       const mediaDist = 0.34
@@ -558,7 +594,6 @@ export function planFurnishingsAutoPopulate(
     }
 
     if (room.kind === 'bedroom') {
-      roomsStaged += 1
       const bedKind = room.areaSqm >= 18 ? 'bed-king' : room.areaSqm >= 12 ? 'bed-queen' : 'bed-twin'
       const bedSpec = getFurnishingSpec(bedKind)!
       const bedDist = bedSpec.depthM / 2 + 0.14
@@ -573,8 +608,8 @@ export function planFurnishingsAutoPopulate(
           z: bedZ + inNz * 0.35,
           rotation: wallYaw,
           roomName: room.name,
-          widthM: Math.min(2.74, room.widthM * 0.72),
-          depthM: Math.min(2.13, room.depthM * 0.62),
+          widthM: Math.max(0.8, Math.min(2.74, room.widthM * 0.72)),
+          depthM: Math.max(0.8, Math.min(2.13, room.depthM * 0.62)),
         })
       }
       if (includeInteriorFurniture && insideRoom(bedX, bedZ)) {
@@ -646,7 +681,6 @@ export function planFurnishingsAutoPopulate(
     }
 
     if (room.kind === 'dining') {
-      roomsStaged += 1
       const useRound = room.areaSqm < 13
       const tableKind = useRound ? 'dining-table-round' : 'dining-table-rect'
       if (includeRugsAndDecor) {
@@ -657,8 +691,8 @@ export function planFurnishingsAutoPopulate(
           z: cz,
           rotation: wallYaw,
           roomName: room.name,
-          widthM: Math.min(2.8, room.widthM * 0.72),
-          depthM: Math.min(2.2, room.depthM * 0.68),
+          widthM: Math.max(0.8, Math.min(2.8, room.widthM * 0.72)),
+          depthM: Math.max(0.8, Math.min(2.2, room.depthM * 0.68)),
         })
       }
       if (includeInteriorFurniture) {
@@ -719,7 +753,6 @@ export function planFurnishingsAutoPopulate(
     }
 
     if (room.kind === 'office') {
-      roomsStaged += 1
       const deskX = anchorX + inNx * 0.6
       const deskZ = anchorZ + inNz * 0.6
       if (includeInteriorFurniture && insideRoom(deskX, deskZ)) {
@@ -788,7 +821,6 @@ export function planFurnishingsAutoPopulate(
     }
 
     if (room.kind === 'entryway') {
-      roomsStaged += 1
       const conX = anchorX + inNx * 0.28
       const conZ = anchorZ + inNz * 0.28
       if (includeInteriorFurniture && insideRoom(conX, conZ)) {
@@ -820,41 +852,55 @@ export function planFurnishingsAutoPopulate(
     }
 
     if (room.kind === 'patio') {
-      roomsStaged += 1
       if (includeInteriorFurniture) {
-        addFurniture({
-          levelId,
-          kind: 'patio-sofa-set',
-          x: cx,
-          z: cz - 0.85,
-          rotation: 0,
-          roomName: room.name,
-        })
-        addFurniture({
-          levelId,
-          kind: 'fire-pit-table',
-          x: cx,
-          z: cz + 0.55,
-          rotation: 0,
-          roomName: room.name,
-        })
+        const sofaX = cx
+        const sofaZ = cz - 0.85
+        if (insideRoom(sofaX, sofaZ)) {
+          addFurniture({
+            levelId,
+            kind: 'patio-sofa-set',
+            x: sofaX,
+            z: sofaZ,
+            rotation: 0,
+            roomName: room.name,
+          })
+        }
+        const fireX = cx
+        const fireZ = cz + 0.55
+        if (insideRoom(fireX, fireZ)) {
+          addFurniture({
+            levelId,
+            kind: 'fire-pit-table',
+            x: fireX,
+            z: fireZ,
+            rotation: 0,
+            roomName: room.name,
+          })
+        }
       }
       if (includeExteriorLandscaping) {
-        addPlant({
-          levelId,
-          kind: 'plant-succulent-trough',
-          x: cx + Math.min(1.6, room.widthM * 0.35),
-          z: cz,
-          zoneName: room.name,
-          isOutdoor: true,
-          seed: 521 + idx * 11,
-        })
+        const troughX = cx + Math.min(1.6, room.widthM * 0.35)
+        const troughZ = cz
+        if (insideRoom(troughX, troughZ)) {
+          addPlant({
+            levelId,
+            kind: 'plant-succulent-trough',
+            x: troughX,
+            z: troughZ,
+            zoneName: room.name,
+            isOutdoor: true,
+            registerCollision: true,
+            seed: 521 + idx * 11,
+          })
+        }
       }
     }
   }
 
   for (let i = 0; i < anatomy.rooms.length; i++) {
+    const beforeRoomCount = create.length
     stageRoom(anatomy.rooms[i]!, i)
+    if (create.length > beforeRoomCount) roomsStaged += 1
   }
 
   // 2. Exterior Site Landscaping (Foundation Bushes, Privacy Hedges, Ornamental & Shade Trees)
@@ -862,16 +908,16 @@ export function planFurnishingsAutoPopulate(
     const b = anatomy.footprintBounds
     const spanX = Math.max(4, b.maxX - b.minX)
     const spanZ = Math.max(4, b.maxZ - b.minZ)
-    const centerX = (b.minX + b.maxX) / 2
     const centerZ = (b.minZ + b.maxZ) / 2
 
-    // Foundation bushes along front/south (maxZ + 0.95m) avoiding doors
+    // Foundation bushes along front/south (maxZ + 0.95m) avoiding doors & protruding rooms/patios
     const bushStep = 2.1
     const bushCount = Math.min(8, Math.max(2, Math.floor(spanX / bushStep)))
     for (let i = 0; i < bushCount; i++) {
       const bx = b.minX + 0.9 + ((spanX - 1.8) * i) / Math.max(1, bushCount - 1)
       const bz = b.maxZ + 1.05
       if (isDoorBlockedPoint(targetLevelId, bx, bz, 1.35)) continue
+      if (findContainingRoom(bx, bz, anatomy.rooms)) continue
       addPlant({
         levelId: targetLevelId,
         kind: i % 2 === 0 ? 'bush-boxwood-round' : 'bush-flowering-hydrangea',
@@ -889,6 +935,7 @@ export function planFurnishingsAutoPopulate(
     for (let i = 0; i < hedgeCount; i++) {
       const hx = b.minX + 1.2 + ((spanX - 2.4) * i) / Math.max(1, hedgeCount - 1)
       const hz = b.minZ - 2.5
+      if (findContainingRoom(hx, hz, anatomy.rooms)) continue
       addPlant({
         levelId: targetLevelId,
         kind: 'bush-hedge-row',
@@ -911,6 +958,7 @@ export function planFurnishingsAutoPopulate(
       { kind: 'tree-oak-deciduous', x: b.maxX + 4.4, z: b.minZ - 4.0, zone: 'Backyard Shade', seed: 941 },
     ]
     for (const tc of treeCandidates) {
+      if (findContainingRoom(tc.x, tc.z, anatomy.rooms)) continue
       const spec = getFurnishingSpec(tc.kind)
       const minClear = spec?.minFoundationClearanceM ?? 3.0
       const dist = anatomy.walls.length > 0 ? minDistanceToExteriorWallM(tc.x, tc.z, anatomy.walls) : minClear + 1
@@ -929,12 +977,14 @@ export function planFurnishingsAutoPopulate(
     }
 
     // Ornamental grasses flanking side yard
-    if (spanZ >= 4) {
+    const grassX = b.minX - 1.25
+    const grassZ = centerZ
+    if (spanZ >= 4 && !findContainingRoom(grassX, grassZ, anatomy.rooms)) {
       addPlant({
         levelId: targetLevelId,
         kind: 'plant-ornamental-grass',
-        x: b.minX - 1.25,
-        z: centerZ,
+        x: grassX,
+        z: grassZ,
         zoneName: 'Side Garden',
         isOutdoor: true,
         seed: 953,

@@ -10,6 +10,7 @@
 
 import type { AnyNodeDefinition, InspectorExtension, Plugin } from '@pascal-app/core'
 import type { EditorHostPanel, EditorHostView, PluginChatExtension } from '@pascal-app/editor'
+import { FURNISHINGS_CATALOG } from './furnishings/catalog'
 import { furnishingsAssemblyRenderDefinition } from './nodes/assembly'
 import { furnishingsElectronicsRenderDefinition } from './nodes/electronics'
 import { furnishingsItemRenderDefinition } from './nodes/item'
@@ -30,7 +31,7 @@ export const furnishingsInspectorExtensions: InspectorExtension[] = [
   {
     id: `${FURNISHINGS_PLUGIN_ID}:item-inspector`,
     pluginId: FURNISHINGS_PLUGIN_ID,
-    kinds: ['furnishings:item', 'furnishings:electronics', 'furnishings:plant'],
+    kinds: ['furnishings:assembly', 'furnishings:item', 'furnishings:electronics', 'furnishings:plant'],
     icon: { kind: 'iconify', name: 'lucide:armchair' },
     title: 'Furnishings, AV & Plants',
     component: () => import('./ui/inspector-card'),
@@ -77,7 +78,7 @@ export const furnishingsHostPanel: EditorHostPanel = {
   pluginId: FURNISHINGS_PLUGIN_ID,
   label: 'Furnishings & Plants',
   summary:
-    '75 parametric non-cabinetry furnishings, TVs, speakers, computers, patio pieces, and procedural trees, bushes & houseplants.',
+    `${FURNISHINGS_CATALOG.length} parametric non-cabinetry furnishings, TVs, speakers, computers, patio pieces, and procedural trees, bushes & houseplants.`,
   description:
     'Stage complete interiors and exterior landscapes on top of @kruschdev/pascal-mep-kernel with zero external server required: seating, tables, desks, beds, freestanding storage, OLED TVs, surround audio, workstations, rugs, patio living, and seasonal trees/bushes/plants with ergonomics/clearance/AV/electrical audits and CSI Div 12/27/32 BOMs.',
   category: 'Architecture & Interiors',

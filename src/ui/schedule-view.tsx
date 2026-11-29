@@ -35,11 +35,24 @@ const TABS: readonly { id: FurnishingsScheduleTab; label: string }[] = [
 
 export default function FurnishingsScheduleView() {
   const nodes = useScene((s) => s.nodes)
-  const { scheduleTab, setScheduleTab, markupPct, salesTaxPct, setMarkupPct, setSalesTaxPct } = useFurnishingsUi()
+  const {
+    stylePreset,
+    budgetTier,
+    season,
+    scheduleTab,
+    setScheduleTab,
+    markupPct,
+    salesTaxPct,
+    setMarkupPct,
+    setSalesTaxPct,
+  } = useFurnishingsUi()
   const [copiedMsg, setCopiedMsg] = useState('')
 
   const sceneRec = nodes as unknown as Readonly<Record<string, SceneNodeLike>>
-  const schedule = useMemo(() => buildFurnishingsSchedule(sceneRec), [sceneRec])
+  const schedule = useMemo(
+    () => buildFurnishingsSchedule(sceneRec, { budgetTier, stylePreset, season }),
+    [sceneRec, budgetTier, stylePreset, season],
+  )
   const bom = useMemo(
     () => buildFurnishingsBom(sceneRec, { markupPct, salesTaxPct, schedule }),
     [sceneRec, markupPct, salesTaxPct, schedule],
@@ -283,7 +296,7 @@ export default function FurnishingsScheduleView() {
             </thead>
             <tbody>
               {bom.lines.map((line) => (
-                <tr key={`${line.csiDivision}-${line.sku}-${line.unitPriceUsd}`} style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+                <tr key={`${line.csiDivision}-${line.sku}-${line.brand}-${line.finishSummary}-${line.unitPriceUsd}`} style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
                   <td style={{ padding: 6 }}>{line.csiDivision}</td>
                   <td style={{ padding: 6, fontFamily: 'ui-monospace, monospace' }}>{line.sku}</td>
                   <td style={{ padding: 6, fontWeight: 600 }}>{line.label}</td>

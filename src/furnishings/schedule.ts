@@ -11,7 +11,11 @@ import {
   type BudgetTier,
   DOMAIN_LABELS,
   type FurnishingDomain,
+  PLANT_MATURITY_SCALE,
+  type PlantMaturity,
+  type PlantSeason,
   type SceneNodeLike,
+  type StylePreset,
   round2,
 } from './types'
 
@@ -77,6 +81,7 @@ export type FurnishingsBomLine = {
   readonly domainLabel: string
   readonly kind: string
   readonly label: string
+  readonly finishSummary: string
   readonly sku: string
   readonly brand: string
   readonly quantity: number
@@ -100,28 +105,43 @@ function safeNum(v: unknown, fallback = 0): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback
 }
 
-function resolveAssemblySettings(nodes: Readonly<Record<string, SceneNodeLike>>): {
+export type FurnishingsScheduleOptions = {
+  readonly budgetTier?: BudgetTier
+  readonly stylePreset?: StylePreset | string
+  readonly season?: PlantSeason | string
+}
+
+function resolveAssemblySettings(
+  nodes: Readonly<Record<string, SceneNodeLike>>,
+  options: FurnishingsScheduleOptions = {},
+): {
   stylePreset: string
   budgetTier: BudgetTier
   season: string
 } {
   for (const n of Object.values(nodes)) {
     if (n.type === 'furnishings:assembly') {
-      const tier = String(n.budgetTier ?? 'mid-tier')
+      const tier = String(n.budgetTier ?? options.budgetTier ?? 'mid-tier')
       return {
-        stylePreset: String(n.stylePreset ?? 'mid-century'),
+        stylePreset: String(n.stylePreset ?? options.stylePreset ?? 'mid-century'),
         budgetTier: tier === 'value' || tier === 'designer' ? tier : 'mid-tier',
-        season: String(n.season ?? 'summer'),
+        season: String(n.season ?? options.season ?? 'summer'),
       }
     }
   }
-  return { stylePreset: 'mid-century', budgetTier: 'mid-tier', season: 'summer' }
+  const fallbackTier = options.budgetTier
+  return {
+    stylePreset: String(options.stylePreset ?? 'mid-century'),
+    budgetTier: fallbackTier === 'value' || fallbackTier === 'designer' ? fallbackTier : 'mid-tier',
+    season: String(options.season ?? 'summer'),
+  }
 }
 
 export function buildFurnishingsSchedule(
   nodes: Readonly<Record<string, SceneNodeLike>>,
+  options: FurnishingsScheduleOptions = {},
 ): FurnishingsSchedule {
-  const settings = resolveAssemblySettings(nodes)
+  const settings = resolveAssemblySettings(nodes, options)
   const tierMult = BUDGET_TIER_MULTIPLIER[settings.budgetTier]
   const rows: FurnishingScheduleRow[] = []
 
@@ -149,12 +169,22 @@ export function buildFurnishingsSchedule(
         : null
     const unitPriceUsd = round2(overridePrice !== null ? overridePrice : basePrice * tierMult)
     const extendedPriceUsd = round2(unitPriceUsd * qty)
-    const wattageW = round2(safeNum(node.wattageW, spec?.wattageW ?? 0) * qty)
+    const wattageW = round2(Math.max(0, safeNum(node.wattageW, spec?.wattageW ?? 0)) * qty)
     const roomName = String(node.roomName ?? node.zoneName ?? 'Unassigned')
 
-    const wM = safeNum(node.widthM, spec?.widthM ?? 0.8)
-    const dM = safeNum(node.depthM, spec?.depthM ?? 0.8)
-    const hM = safeNum(node.heightM, spec?.heightM ?? 0.8)
+    let wM = Math.max(0.01, safeNum(node.widthM, spec?.widthM ?? 0.8))
+    let dM = Math.max(0.01, safeNum(node.depthM, spec?.depthM ?? 0.8))
+    let hM = Math.max(0.01, safeNum(node.heightM, spec?.heightM ?? 0.8))
+
+    if (node.type === 'furnishings:plant') {
+      const matKey = String(node.maturity ?? 'mature') as PlantMaturity
+      const scale = PLANT_MATURITY_SCALE[matKey] ?? 1.0
+      const canopyR = Math.max(0.05, safeNum(node.canopyRadiusM, (spec?.widthM ?? 1.0) / 2))
+      wM = canopyR * 2 * scale
+      const isLinearPlant = kind === 'bush-hedge-row' || kind === 'plant-succulent-trough'
+      dM = isLinearPlant ? (spec?.depthM ?? 0.5) * scale : canopyR * 2 * scale
+      hM = Math.max(0.1, safeNum(node.heightM, spec?.heightM ?? 1.2)) * scale
+    }
 
     let finishSummary = ''
     if (node.type === 'furnishings:plant') {
@@ -252,15 +282,23 @@ export function buildFurnishingsSchedule(
 
 export function buildFurnishingsBom(
   nodes: Readonly<Record<string, SceneNodeLike>>,
-  options: { markupPct?: number; salesTaxPct?: number; schedule?: FurnishingsSchedule } = {},
+  options: { markupPct?: number; salesTaxPct?: number; budgetTier?: BudgetTier; schedule?: FurnishingsSchedule } = {},
 ): FurnishingsBomResult {
-  const schedule = options.schedule ?? buildFurnishingsSchedule(nodes)
+  const schedule = options.schedule ?? buildFurnishingsSchedule(nodes, { budgetTier: options.budgetTier })
   const markupPct = Math.min(200, Math.max(0, safeNum(options.markupPct, 0)))
   const salesTaxPct = Math.min(25, Math.max(0, safeNum(options.salesTaxPct, 0)))
 
+  // Track distinct finishes/sizes per kind so BOM line labels disambiguate when multiple variants appear
+  const finishesByKind = new Map<string, Set<string>>()
+  for (const r of schedule.rows) {
+    const set = finishesByKind.get(r.kind) ?? new Set<string>()
+    if (r.finishSummary) set.add(r.finishSummary)
+    finishesByKind.set(r.kind, set)
+  }
+
   const grouped = new Map<string, FurnishingsBomLine>()
   for (const r of schedule.rows) {
-    const key = `${r.csiDivision}|${r.kind}|${r.sku}|${r.unitPriceUsd}`
+    const key = `${r.csiDivision}|${r.kind}|${r.sku}|${r.brand}|${r.finishSummary}|${r.unitPriceUsd}`
     const prev = grouped.get(key)
     if (prev) {
       const nextQty = prev.quantity + r.quantity
@@ -270,12 +308,15 @@ export function buildFurnishingsBom(
         extendedUsd: round2(nextQty * prev.unitPriceUsd),
       })
     } else {
+      const hasDistinctFinishes = (finishesByKind.get(r.kind)?.size ?? 0) > 1
+      const label = hasDistinctFinishes && r.finishSummary ? `${r.label} (${r.finishSummary})` : r.label
       grouped.set(key, {
         csiDivision: r.csiDivision,
         domain: r.domain,
         domainLabel: r.domainLabel,
         kind: r.kind,
-        label: r.label,
+        label,
+        finishSummary: r.finishSummary,
         sku: r.sku,
         brand: r.brand,
         quantity: r.quantity,
