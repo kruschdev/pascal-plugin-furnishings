@@ -10,6 +10,7 @@
  * Pure framework-free TypeScript: zero `three`, `react`, `@pascal-app/*`, or `next` imports.
  */
 
+import { createOrientedPrismY } from '@kruschdev/pascal-mep-kernel'
 import {
   type CanonicalWall,
   type TaggedOpeningPrism,
@@ -355,8 +356,6 @@ export function findBestSolidWallForRoom(
 
   for (const w of walls) {
     if (room.levelId && w.levelId && w.levelId !== room.levelId) continue
-    const midX = (w.start[0] + w.end[0]) / 2
-    const midZ = (w.start[1] + w.end[1]) / 2
     const distToCenter = distancePointToSegment2D(
       room.centroid[0],
       room.centroid[1],
@@ -368,47 +367,67 @@ export function findBestSolidWallForRoom(
     const maxReach = Math.hypot(room.widthM, room.depthM) * 0.65
     if (distToCenter > maxReach) continue
 
-    // Compute longest uninterrupted solid span on this wall
+    // Clip wall span to this room's projected extent so continuous multi-room walls
+    // evaluate each room's own bordering span instead of landing on an interior partition.
+    let minRoomU = Number.POSITIVE_INFINITY
+    let maxRoomU = Number.NEGATIVE_INFINITY
+    for (const [vx, vz] of room.polygon) {
+      const proj = (vx - w.start[0]) * w.ux + (vz - w.start[1]) * w.uz
+      if (proj < minRoomU) minRoomU = proj
+      if (proj > maxRoomU) maxRoomU = proj
+    }
+    const spanStartU = Math.max(0, minRoomU)
+    const spanEndU = Math.min(w.lengthM, maxRoomU)
+    if (spanEndU - spanStartU < 1.4) continue
+
+    // Compute longest uninterrupted solid span on this wall within the room's extent
     const intervals = [...w.openingIntervals].sort((a, b) => a.startU - b.startU)
-    let prevU = 0
+    let prevU = spanStartU
     let bestSpanLen = 0
-    let bestSpanMidU = w.lengthM / 2
+    let bestSpanMidU = (spanStartU + spanEndU) / 2
     for (const iv of intervals) {
-      const span = iv.startU - prevU
+      if (iv.endU <= spanStartU) continue
+      if (iv.startU >= spanEndU) break
+      const clampedStart = Math.max(spanStartU, iv.startU)
+      const clampedEnd = Math.min(spanEndU, iv.endU)
+      const span = clampedStart - prevU
       if (span > bestSpanLen) {
         bestSpanLen = span
         bestSpanMidU = prevU + span / 2
       }
-      prevU = Math.max(prevU, iv.endU)
+      prevU = Math.max(prevU, clampedEnd)
     }
-    if (w.lengthM - prevU > bestSpanLen) {
-      bestSpanLen = w.lengthM - prevU
-      bestSpanMidU = prevU + (w.lengthM - prevU) / 2
+    if (spanEndU - prevU > bestSpanLen) {
+      bestSpanLen = spanEndU - prevU
+      bestSpanMidU = prevU + (spanEndU - prevU) / 2
     }
     if (bestSpanLen < 1.4) continue
 
-    // Orient inward normal toward room centroid
-    const toCenterX = room.centroid[0] - midX
-    const toCenterZ = room.centroid[1] - midZ
+    // Orient inward normal toward room centroid from the clipped span midpoint
+    const spanMidX = w.start[0] + w.ux * bestSpanMidU
+    const spanMidZ = w.start[1] + w.uz * bestSpanMidU
+    const toCenterX = room.centroid[0] - spanMidX
+    const toCenterZ = room.centroid[1] - spanMidZ
     const dot = toCenterX * w.nx + toCenterZ * w.nz
     const inwardNx = dot >= 0 ? w.nx : -w.nx
     const inwardNz = dot >= 0 ? w.nz : -w.nz
 
     // Verify a probe point 0.4m inside the wall lands inside this room
-    const px = w.start[0] + w.ux * bestSpanMidU + inwardNx * 0.4
-    const pz = w.start[1] + w.uz * bestSpanMidU + inwardNz * 0.4
+    const px = spanMidX + inwardNx * 0.4
+    const pz = spanMidZ + inwardNz * 0.4
     if (!pointInPolygon2D(px, pz, room.polygon)) continue
 
-    // Prefer longer solid spans; slightly reward interior walls for TVs/beds
-    const score = bestSpanLen + (w.openingIntervals.length === 0 ? 0.5 : 0)
+    // Prefer longer solid spans; slightly reward opening-free spans for TVs/beds
+    const hasOpeningInSpan = intervals.some((iv) => iv.endU > spanStartU && iv.startU < spanEndU)
+    const score = bestSpanLen + (hasOpeningInSpan ? 0 : 0.5)
     if (score > bestScore) {
       bestScore = score
       // Yaw so local +Z faces inward into the room
       const yawRad = Math.atan2(inwardNx, inwardNz)
       best = {
         wall: w,
-        midX: round3(w.start[0] + w.ux * bestSpanMidU),
-        midZ: round3(w.start[1] + w.uz * bestSpanMidU),
+        midX: round3(spanMidX),
+        midZ: round3(spanMidZ),
         inwardNx,
         inwardNz,
         yawRad: round3(yawRad),
@@ -417,6 +436,35 @@ export function findBestSolidWallForRoom(
   }
 
   return best
+}
+
+/**
+ * Construct an `OrientedPrismY` aligned with Three.js right-handed Y-up rotation (`rotation.y = yawRad`).
+ * Three.js maps local `(lx, lz)` to `(lx*cos + lz*sin, -lx*sin + lz*cos)`, whereas
+ * `@kruschdev/pascal-mep-kernel`'s `createOrientedPrismY` uses `(lx*cos - lz*sin, lx*sin + lz*cos)`.
+ * Passing `sin: -Math.sin(yawRad)` aligns collision OBBs 1:1 with 3D meshes and 2D floorplans.
+ */
+export function createFurnishingPrismY(params: {
+  readonly centerX: number
+  readonly centerZ: number
+  readonly yawRad: number
+  readonly widthM: number
+  readonly depthM: number
+  readonly yMin: number
+  readonly yMax: number
+}): OrientedPrismY {
+  return createOrientedPrismY({
+    centerX: params.centerX,
+    centerZ: params.centerZ,
+    cos: Math.cos(params.yawRad),
+    sin: -Math.sin(params.yawRad),
+    lxMin: -params.widthM / 2,
+    lxMax: params.widthM / 2,
+    lzMin: -params.depthM / 2,
+    lzMax: params.depthM / 2,
+    yMin: params.yMin,
+    yMax: params.yMax,
+  })
 }
 
 function prismXzCorners(p: OrientedPrismY, halfShrinkXZ: number): readonly (readonly [number, number])[] {

@@ -6,14 +6,14 @@
  */
 
 import {
-  createOrientedPrismY,
   extractNodeYawRad,
   orientedPrismIntersectsAabb3,
   type OrientedPrismY,
 } from '@kruschdev/pascal-mep-kernel'
 import { resolveNodeLevelId } from '@kruschdev/pascal-mep-kernel/anatomy'
-import { getFurnishingSpec } from './catalog'
+import { deriveDisplayDimensionsM, getFurnishingSpec } from './catalog'
 import {
+  createFurnishingPrismY,
   extractBuildingFurnishingsAnatomy,
   findContainingRoom,
   minDistanceToExteriorWallM,
@@ -67,6 +67,7 @@ type AuditedItem = {
   readonly isDeskTopItem: boolean
   readonly isWallMounted: boolean
   readonly isCeilingMounted: boolean
+  readonly isHardwiredLight: boolean
   readonly outdoorOnly: boolean
   readonly minFoundationClearanceM: number
   readonly prism: OrientedPrismY
@@ -74,6 +75,14 @@ type AuditedItem = {
 
 function safeNum(v: unknown, fallback = 0): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback
+}
+
+function sameLevel(a: string | null, b: string | null): boolean {
+  return !a || !b || a === b
+}
+
+function roomLevelKey(levelId: string | null, roomName: string): string {
+  return `${levelId ?? ''}::${roomName}`
 }
 
 function extractAuditedItems(nodes: Readonly<Record<string, SceneNodeLike>>): AuditedItem[] {
@@ -99,6 +108,17 @@ function extractAuditedItems(nodes: Readonly<Record<string, SceneNodeLike>>): Au
     let depthM = safeNum(node.depthM, spec?.depthM ?? 0.8)
     let heightM = safeNum(node.heightM, spec?.heightM ?? 0.8)
 
+    if (node.type === 'furnishings:electronics' && typeof node.screenDiagonalIn === 'number') {
+      const derived = deriveDisplayDimensionsM(kind, node.screenDiagonalIn)
+      const usesCatalogDefaults =
+        (node.widthM === undefined || node.widthM === spec?.widthM) &&
+        (node.heightM === undefined || node.heightM === spec?.heightM)
+      if (derived && (usesCatalogDefaults || node.screenDiagonalIn !== spec?.defaultScreenDiagonalIn)) {
+        widthM = derived.widthM
+        heightM = derived.heightM
+      }
+    }
+
     if (node.type === 'furnishings:plant') {
       const matKey = String(node.maturity ?? 'mature') as PlantMaturity
       const scale = PLANT_MATURITY_SCALE[matKey] ?? 1.0
@@ -111,18 +131,13 @@ function extractAuditedItems(nodes: Readonly<Record<string, SceneNodeLike>>): Au
 
     const qty = Math.max(1, Math.round(safeNum(node.quantity, 1)))
     const unitW = Math.max(0, safeNum(node.wattageW, spec?.wattageW ?? 0))
-    const cos = Math.cos(yaw)
-    const sin = Math.sin(yaw)
 
-    const prism = createOrientedPrismY({
+    const prism = createFurnishingPrismY({
       centerX: x,
       centerZ: z,
-      cos,
-      sin,
-      lxMin: -widthM / 2,
-      lxMax: widthM / 2,
-      lzMin: -depthM / 2,
-      lzMax: depthM / 2,
+      yawRad: yaw,
+      widthM,
+      depthM,
       yMin: y,
       yMax: y + heightM,
     })
@@ -145,6 +160,7 @@ function extractAuditedItems(nodes: Readonly<Record<string, SceneNodeLike>>): Au
       isDeskTopItem: Boolean(spec?.isDeskTopItem || node.mountStyle === 'desk'),
       isWallMounted: Boolean(spec?.isWallMounted || node.mountStyle === 'wall-mount'),
       isCeilingMounted: Boolean(spec?.isCeilingMounted || node.mountStyle === 'ceiling-mount'),
+      isHardwiredLight: Boolean(spec?.isHardwiredLight),
       outdoorOnly: Boolean(spec?.outdoorOnly),
       minFoundationClearanceM: spec?.minFoundationClearanceM ?? 0,
       prism,
@@ -224,15 +240,14 @@ export function auditSceneFurnishings(
   // 2b. FRN-CLR-03: Wall-mounted item / tall furniture window glazing occlusion check
   for (const it of items) {
     if (it.isFloorCovering || it.isCeilingMounted || it.isDeskTopItem) continue
-    if (it.kind === 'curtains-drapes' || it.node.type === 'furnishings:plant') continue
+    if (it.kind === 'curtain-drape' || it.node.type === 'furnishings:plant') continue
     const isWallMounted =
       it.isWallMounted ||
-      it.node.mountStyle === 'wall' ||
       it.kind === 'tv-oled-wall' ||
-      it.kind === 'art-framed-large' ||
-      it.kind === 'mirror-full-length' ||
+      it.kind === 'wall-art-framed' ||
       it.kind === 'light-wall-sconce' ||
-      it.kind === 'projector-screen-120'
+      it.kind === 'light-exterior-sconce' ||
+      it.kind === 'projector-screen'
     if (!isWallMounted && it.heightM < 1.4) continue
 
     for (const wp of anatomy.windowPrisms) {
@@ -273,7 +288,7 @@ export function auditSceneFurnishings(
   for (const ct of coffeeTables) {
     let nearestDist = Number.POSITIVE_INFINITY
     for (const sf of sofas) {
-      if (sf.roomName !== ct.roomName) continue
+      if (sf.roomName !== ct.roomName || !sameLevel(sf.levelId, ct.levelId)) continue
       const edgeDist = Math.hypot(ct.x - sf.x, ct.z - sf.z) - ct.depthM / 2 - sf.depthM / 2
       if (edgeDist < nearestDist) nearestDist = edgeDist
     }
@@ -311,7 +326,7 @@ export function auditSceneFurnishings(
         recommendation: 'Mount TV center near seated eye level (1.05m–1.35m AFF) to prevent viewing strain.',
       })
     }
-    const roomSofas = sofas.filter((sf) => sf.roomName === tv.roomName)
+    const roomSofas = sofas.filter((sf) => sf.roomName === tv.roomName && sameLevel(sf.levelId, tv.levelId))
     if (roomSofas.length > 0) {
       const distM = Math.min(...roomSofas.map((sf) => Math.hypot(sf.x - tv.x, sf.z - tv.z)))
       const minView = diagM * 1.1
@@ -340,18 +355,20 @@ export function auditSceneFurnishings(
     }
   }
 
-  // 5. FRN-AV-02: Stereo / 5.1 Left-Right speaker symmetry check
-  const speakersByRoom = new Map<string, { left?: AuditedItem; right?: AuditedItem; display?: AuditedItem }>()
+  // 5. FRN-AV-02: Stereo / 5.1 Left-Right speaker symmetry check (scoped by level + room)
+  const speakersByRoom = new Map<string, { roomName: string; left?: AuditedItem; right?: AuditedItem; display?: AuditedItem }>()
   for (const it of items) {
     if (it.node.type !== 'furnishings:electronics') continue
     const role = String(it.node.channelRole ?? '')
-    const entry = speakersByRoom.get(it.roomName) ?? {}
+    const key = roomLevelKey(it.levelId, it.roomName)
+    const entry = speakersByRoom.get(key) ?? { roomName: it.roomName }
     if (role === 'left') entry.left = it
     if (role === 'right') entry.right = it
     if (role === 'display') entry.display = it
-    speakersByRoom.set(it.roomName, entry)
+    speakersByRoom.set(key, entry)
   }
-  for (const [roomName, group] of speakersByRoom) {
+  for (const group of speakersByRoom.values()) {
+    const { roomName } = group
     if ((group.left && !group.right) || (!group.left && group.right)) {
       const present = (group.left ?? group.right)!
       findings.push({
@@ -380,34 +397,36 @@ export function auditSceneFurnishings(
     }
   }
 
-  // 6. FRN-ELC-01: Room plug-in electrical load aggregation & NEC 80% 15A branch circuit check (1440W)
-  const wattsByRoom = new Map<string, { watts: number; firstNodeId: string }>()
+  // 6. FRN-ELC-01: Room plug-in electrical load aggregation & NEC 80% 15A branch circuit check (1440W, scoped by level + room)
+  const wattsByRoom = new Map<string, { roomName: string; watts: number; firstNodeId: string }>()
   for (const it of items) {
-    if (it.wattageW <= 0) continue
-    const prev = wattsByRoom.get(it.roomName)
-    wattsByRoom.set(it.roomName, {
+    if (it.wattageW <= 0 || it.isHardwiredLight) continue
+    const key = roomLevelKey(it.levelId, it.roomName)
+    const prev = wattsByRoom.get(key)
+    wattsByRoom.set(key, {
+      roomName: it.roomName,
       watts: (prev?.watts ?? 0) + it.wattageW,
       firstNodeId: prev?.firstNodeId ?? it.node.id,
     })
   }
-  for (const [roomName, load] of wattsByRoom) {
+  for (const load of wattsByRoom.values()) {
     if (load.watts > 1440) {
       findings.push({
         code: 'FRN-ELC-01',
         severity: 'warning',
         category: 'electrical',
         nodeId: load.firstNodeId,
-        roomName,
-        message: `Combined plug-in AV/workstation load in ${roomName} is ${round2(load.watts)}W (${round2(load.watts / 120)}A), exceeding 80% continuous rating of a single 15A 120V circuit (1440W).`,
+        roomName: load.roomName,
+        message: `Combined plug-in AV/workstation load in ${load.roomName} is ${round2(load.watts)}W (${round2(load.watts / 120)}A), exceeding 80% continuous rating of a single 15A 120V circuit (1440W).`,
         recommendation: 'Coordinate a dedicated 20A circuit or split workstation/AV loads across two branch circuits in krusch:electrical.',
       })
     }
   }
 
-  // 7. FRN-ELC-02: Outlet proximity check if krusch:electrical receptacles are present in scene (same level only)
+  // 7. FRN-ELC-02: Outlet proximity check if krusch:electrical receptacles are present in scene (plug-in items on same level only)
   if (anatomy.outlets.length > 0) {
     for (const it of items) {
-      if (it.wattageW < 50) continue
+      if (it.wattageW < 50 || it.isHardwiredLight) continue
       const matchingOutlets = anatomy.outlets.filter((o) =>
         o.levelId && it.levelId ? o.levelId === it.levelId : Math.abs(o.y - it.y) <= 2.5,
       )
@@ -438,10 +457,13 @@ export function auditSceneFurnishings(
     }
   }
 
-  // 8. FRN-BOT-01 & FRN-BOT-02: Botanical foundation root clearance & outdoor-tree-indoors checks
+  // 8. FRN-BOT-01 & FRN-BOT-02: Botanical foundation root clearance & outdoor-tree-indoors checks (level-scoped)
   const plantItems = items.filter((it) => it.node.type === 'furnishings:plant')
   for (const pl of plantItems) {
-    const insideRoom = findContainingRoom(pl.x, pl.z, anatomy.rooms)
+    const levelRooms = pl.levelId
+      ? anatomy.rooms.filter((r) => !r.levelId || r.levelId === pl.levelId)
+      : anatomy.rooms
+    const insideRoom = findContainingRoom(pl.x, pl.z, levelRooms)
     if (pl.outdoorOnly && insideRoom && !insideRoom.isOutdoor) {
       findings.push({
         code: 'FRN-BOT-02',
@@ -453,7 +475,10 @@ export function auditSceneFurnishings(
         recommendation: 'Move outside to the yard/patio or swap to a potted indoor houseplant (Fiddle-Leaf Fig, Monstera, Snake Plant).',
       })
     } else if (pl.minFoundationClearanceM > 0 && anatomy.walls.length > 0 && (!insideRoom || insideRoom.isOutdoor)) {
-      const distM = minDistanceToExteriorWallM(pl.x, pl.z, anatomy.walls)
+      const levelWalls = pl.levelId
+        ? anatomy.walls.filter((w) => !w.levelId || w.levelId === pl.levelId)
+        : anatomy.walls
+      const distM = minDistanceToExteriorWallM(pl.x, pl.z, levelWalls.length > 0 ? levelWalls : anatomy.walls)
       if (distM < pl.minFoundationClearanceM - 0.05) {
         findings.push({
           code: 'FRN-BOT-01',

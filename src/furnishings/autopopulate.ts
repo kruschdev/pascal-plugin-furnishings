@@ -9,14 +9,15 @@
  */
 
 import {
-  createOrientedPrismY,
+  extractNodeYawRad,
   orientedPrismIntersectsAabb3,
   type OrientedPrismY,
 } from '@kruschdev/pascal-mep-kernel'
-import { belongsToLevel, pointInPolygon2D } from '@kruschdev/pascal-mep-kernel/anatomy'
-import { buildFurnishingElectricalDemand, getFurnishingSpec } from './catalog'
+import { belongsToLevel, pointInPolygon2D, resolveNodeLevelId } from '@kruschdev/pascal-mep-kernel/anatomy'
+import { buildFurnishingElectricalDemand, deriveDisplayDimensionsM, getFurnishingSpec } from './catalog'
 import {
   type FurnishingRoomAnalysis,
+  createFurnishingPrismY,
   extractBuildingFurnishingsAnatomy,
   findBestSolidWallForRoom,
   findContainingRoom,
@@ -25,6 +26,8 @@ import {
 } from './geometry'
 import {
   type BudgetTier,
+  PLANT_MATURITY_SCALE,
+  type PlantMaturity,
   type PlantSeason,
   STYLE_PRESET_PALETTES,
   type SceneNodeLike,
@@ -148,8 +151,52 @@ export function planFurnishingsAutoPopulate(
     },
   })
 
-  // Track placed exact 3D oriented prisms to guarantee zero collisions
+  // Track placed exact 3D oriented prisms to guarantee zero collisions.
+  // When `clearExisting` is false, seed surviving furnishings so new items never overlap them.
   const placedPrisms: Array<{ levelId: string; prism: OrientedPrismY }> = []
+  const deletedSet = new Set(deleteIds)
+  for (const n of Object.values(nodes)) {
+    if (deletedSet.has(n.id) || n.visible === false) continue
+    if (n.type !== 'furnishings:item' && n.type !== 'furnishings:electronics' && n.type !== 'furnishings:plant') {
+      continue
+    }
+    const kind = String(n.itemKind ?? n.plantKind ?? '')
+    const spec = getFurnishingSpec(kind)
+    if (spec?.isFloorCovering || spec?.isDeskTopItem || spec?.isWallMounted || spec?.isCeilingMounted) continue
+    const pos = Array.isArray(n.position) ? n.position : [0, 0, 0]
+    const nx = typeof pos[0] === 'number' && Number.isFinite(pos[0]) ? pos[0] : 0
+    const ny = typeof pos[1] === 'number' && Number.isFinite(pos[1]) ? pos[1] : (spec?.defaultElevationM ?? 0)
+    const nz = typeof pos[2] === 'number' && Number.isFinite(pos[2]) ? pos[2] : 0
+    if (n.type === 'furnishings:electronics') {
+      const ms = String(n.mountStyle ?? spec?.defaultMountStyle ?? 'stand')
+      if (!(ny === 0 && (ms === 'floor' || ms === 'stand'))) continue
+    }
+    let nw = typeof n.widthM === 'number' && Number.isFinite(n.widthM) ? n.widthM : (spec?.widthM ?? 0.8)
+    let nd = typeof n.depthM === 'number' && Number.isFinite(n.depthM) ? n.depthM : (spec?.depthM ?? 0.8)
+    let nh = typeof n.heightM === 'number' && Number.isFinite(n.heightM) ? n.heightM : (spec?.heightM ?? 0.8)
+    if (n.type === 'furnishings:plant') {
+      const matKey = String(n.maturity ?? 'mature') as PlantMaturity
+      const scale = PLANT_MATURITY_SCALE[matKey] ?? 1.0
+      const canopyR = typeof n.canopyRadiusM === 'number' && Number.isFinite(n.canopyRadiusM) ? n.canopyRadiusM : (spec?.widthM ?? 1.0) / 2
+      nw = canopyR * 2 * scale
+      const isLinear = kind === 'bush-hedge-row' || kind === 'plant-succulent-trough'
+      nd = isLinear ? (spec?.depthM ?? 0.5) * scale : canopyR * 2 * scale
+      nh = nh * scale
+    }
+    const lv = resolveNodeLevelId(nodes, n) ?? targetLevelId
+    placedPrisms.push({
+      levelId: lv,
+      prism: createFurnishingPrismY({
+        centerX: nx,
+        centerZ: nz,
+        yawRad: extractNodeYawRad(n.rotation),
+        widthM: nw,
+        depthM: nd,
+        yMin: ny,
+        yMax: ny + nh,
+      }),
+    })
+  }
 
   const isDoorBlockedPoint = (levelId: string, x: number, z: number, padM = 0.65): boolean => {
     for (const dp of anatomy.doorPrisms) {
@@ -177,6 +224,26 @@ export function planFurnishingsAutoPopulate(
     return false
   }
 
+  const prismHitsWindowOpening = (levelId: string, prism: OrientedPrismY): boolean => {
+    for (const wp of anatomy.windowPrisms) {
+      if (wp.levelId !== levelId) continue
+      const spanX = wp.aabb.maxX - wp.aabb.minX
+      const spanZ = wp.aabb.maxZ - wp.aabb.minZ
+      const padX = spanX < spanZ ? 0.35 : 0.04
+      const padZ = spanZ < spanX ? 0.35 : 0.04
+      const expanded = {
+        minX: wp.aabb.minX - padX,
+        maxX: wp.aabb.maxX + padX,
+        minY: wp.aabb.minY,
+        maxY: wp.aabb.maxY,
+        minZ: wp.aabb.minZ - padZ,
+        maxZ: wp.aabb.maxZ + padZ,
+      }
+      if (orientedPrismIntersectsAabb3(prism, expanded)) return true
+    }
+    return false
+  }
+
   const addFurniture = (params: {
     levelId: string
     kind: string
@@ -189,31 +256,36 @@ export function planFurnishingsAutoPopulate(
     depthM?: number
     heightM?: number
     ignoreCollision?: boolean
-  }) => {
+  }): boolean => {
     const spec = getFurnishingSpec(params.kind)
-    if (!spec) return
+    if (!spec) return false
     const fw = round3(params.widthM ?? spec.widthM)
     const fd = round3(params.depthM ?? spec.depthM)
     const fh = round3(params.heightM ?? spec.heightM)
     const fy = round3(params.y ?? spec.defaultElevationM)
-    if (!spec.isFloorCovering && !spec.isDeskTopItem && !spec.isWallMounted && !spec.isCeilingMounted) {
-      const candidatePrism = createOrientedPrismY({
+    const isSolidFloor = !spec.isFloorCovering && !spec.isDeskTopItem && !spec.isWallMounted && !spec.isCeilingMounted
+    const checksWindow =
+      !spec.isFloorCovering &&
+      !spec.isCeilingMounted &&
+      !spec.isDeskTopItem &&
+      spec.kind !== 'curtain-drape' &&
+      (Boolean(spec.isWallMounted) || fh >= 1.4)
+    if (isSolidFloor || checksWindow) {
+      const candidatePrism = createFurnishingPrismY({
         centerX: params.x,
         centerZ: params.z,
-        cos: Math.cos(params.rotation),
-        sin: Math.sin(params.rotation),
-        lxMin: -fw / 2,
-        lxMax: fw / 2,
-        lzMin: -fd / 2,
-        lzMax: fd / 2,
+        yawRad: params.rotation,
+        widthM: fw,
+        depthM: fd,
         yMin: fy,
         yMax: fy + fh,
       })
-      if (prismHitsDoorSwing(params.levelId, candidatePrism)) return
-      if (!params.ignoreCollision) {
+      if (isSolidFloor && prismHitsDoorSwing(params.levelId, candidatePrism)) return false
+      if (checksWindow && prismHitsWindowOpening(params.levelId, candidatePrism)) return false
+      if (isSolidFloor && !params.ignoreCollision) {
         for (const placed of placedPrisms) {
           if (placed.levelId !== params.levelId) continue
-          if (orientedPrismsIntersect(placed.prism, candidatePrism)) return
+          if (orientedPrismsIntersect(placed.prism, candidatePrism)) return false
         }
         placedPrisms.push({ levelId: params.levelId, prism: candidatePrism })
       }
@@ -249,6 +321,7 @@ export function planFurnishingsAutoPopulate(
         notes: '',
       },
     })
+    return true
   }
 
   const addElectronics = (params: {
@@ -262,36 +335,41 @@ export function planFurnishingsAutoPopulate(
     screenDiagonalIn?: number
     channelRole?: string
     screenState?: 'ambient' | 'cinema' | 'code' | 'off'
-  }) => {
+  }): boolean => {
     const spec = getFurnishingSpec(params.kind)
-    if (!spec) return
+    if (!spec) return false
     const ey = round3(params.y ?? spec.defaultElevationM)
     const mountStyle = spec.defaultMountStyle ?? 'stand'
+    const resolvedScreenDiagonalIn = params.screenDiagonalIn ?? spec.defaultScreenDiagonalIn
+    const derivedDims = deriveDisplayDimensionsM(spec.kind, resolvedScreenDiagonalIn)
+    const ew = derivedDims?.widthM ?? spec.widthM
+    const ed = spec.depthM
+    const eh = derivedDims?.heightM ?? spec.heightM
     const isFloorStanding = ey === 0 && (mountStyle === 'floor' || mountStyle === 'stand')
-    if (isFloorStanding) {
-      const candidatePrism = createOrientedPrismY({
+    const isWallMount = Boolean(spec.isWallMounted || mountStyle === 'wall-mount')
+    if (isFloorStanding || isWallMount) {
+      const candidatePrism = createFurnishingPrismY({
         centerX: params.x,
         centerZ: params.z,
-        cos: Math.cos(params.rotation),
-        sin: Math.sin(params.rotation),
-        lxMin: -spec.widthM / 2,
-        lxMax: spec.widthM / 2,
-        lzMin: -spec.depthM / 2,
-        lzMax: spec.depthM / 2,
+        yawRad: params.rotation,
+        widthM: ew,
+        depthM: ed,
         yMin: ey,
-        yMax: ey + spec.heightM,
+        yMax: ey + eh,
       })
-      if (prismHitsDoorSwing(params.levelId, candidatePrism)) return
-      for (const placed of placedPrisms) {
-        if (placed.levelId !== params.levelId) continue
-        if (orientedPrismsIntersect(placed.prism, candidatePrism)) return
+      if (prismHitsDoorSwing(params.levelId, candidatePrism)) return false
+      if (isWallMount && prismHitsWindowOpening(params.levelId, candidatePrism)) return false
+      if (isFloorStanding) {
+        for (const placed of placedPrisms) {
+          if (placed.levelId !== params.levelId) continue
+          if (orientedPrismsIntersect(placed.prism, candidatePrism)) return false
+        }
+        placedPrisms.push({ levelId: params.levelId, prism: candidatePrism })
       }
-      placedPrisms.push({ levelId: params.levelId, prism: candidatePrism })
     }
     electronicsItems += 1
     const wattageW = Math.max(0, spec.wattageW)
     const electricalDemand = buildFurnishingElectricalDemand(spec, { wattageW, elevationM: ey })
-    const resolvedScreenDiagonalIn = params.screenDiagonalIn ?? spec.defaultScreenDiagonalIn
     create.push({
       parentId: params.levelId,
       node: {
@@ -309,9 +387,9 @@ export function planFurnishingsAutoPopulate(
         ...(resolvedScreenDiagonalIn !== undefined ? { screenDiagonalIn: resolvedScreenDiagonalIn } : {}),
         mountStyle,
         finish: palette.electronicsFinish,
-        widthM: spec.widthM,
-        depthM: spec.depthM,
-        heightM: spec.heightM,
+        widthM: ew,
+        depthM: ed,
+        heightM: eh,
         wattageW,
         channelRole: params.channelRole ?? spec.defaultChannelRole ?? 'aux',
         screenState: params.screenState ?? 'ambient',
@@ -320,6 +398,7 @@ export function planFurnishingsAutoPopulate(
         notes: '',
       },
     })
+    return true
   }
 
   const addPlant = (params: {
@@ -333,27 +412,24 @@ export function planFurnishingsAutoPopulate(
     registerCollision?: boolean
     maturity?: 'sapling' | 'juvenile' | 'mature' | 'specimen'
     seed: number
-  }) => {
+  }): boolean => {
     const spec = getFurnishingSpec(params.kind)
-    if (!spec) return
+    if (!spec) return false
     const rot = params.rotation ?? 0
-    const plantPrism = createOrientedPrismY({
+    const plantPrism = createFurnishingPrismY({
       centerX: params.x,
       centerZ: params.z,
-      cos: Math.cos(rot),
-      sin: Math.sin(rot),
-      lxMin: -spec.widthM / 2,
-      lxMax: spec.widthM / 2,
-      lzMin: -spec.depthM / 2,
-      lzMax: spec.depthM / 2,
+      yawRad: rot,
+      widthM: spec.widthM,
+      depthM: spec.depthM,
       yMin: 0,
       yMax: spec.heightM,
     })
-    if (prismHitsDoorSwing(params.levelId, plantPrism)) return
+    if (prismHitsDoorSwing(params.levelId, plantPrism)) return false
     if (!params.isOutdoor || params.registerCollision) {
       for (const placed of placedPrisms) {
         if (placed.levelId !== params.levelId) continue
-        if (orientedPrismsIntersect(placed.prism, plantPrism)) return
+        if (orientedPrismsIntersect(placed.prism, plantPrism)) return false
       }
       placedPrisms.push({ levelId: params.levelId, prism: plantPrism })
     }
@@ -385,6 +461,7 @@ export function planFurnishingsAutoPopulate(
         notes: '',
       },
     })
+    return true
   }
 
   const stageRoom = (room: FurnishingRoomAnalysis, idx: number) => {
@@ -409,16 +486,17 @@ export function planFurnishingsAutoPopulate(
       const mediaDist = 0.34
       const mediaX = anchorX + inNx * mediaDist
       const mediaZ = anchorZ + inNz * mediaDist
-      if (includeInteriorFurniture && insideRoom(mediaX, mediaZ)) {
-        addFurniture({
-          levelId,
-          kind: 'media-console',
-          x: mediaX,
-          z: mediaZ,
-          rotation: wallYaw,
-          roomName: room.name,
-        })
-      }
+      const mediaConsolePlaced =
+        includeInteriorFurniture && insideRoom(mediaX, mediaZ)
+          ? addFurniture({
+              levelId,
+              kind: 'media-console',
+              x: mediaX,
+              z: mediaZ,
+              rotation: wallYaw,
+              roomName: room.name,
+            })
+          : false
       if (includeElectronics && insideRoom(mediaX, mediaZ)) {
         addElectronics({
           levelId,
@@ -433,16 +511,18 @@ export function planFurnishingsAutoPopulate(
           screenState: isMedia ? 'cinema' : 'ambient',
         })
         if (isMedia) {
-          addElectronics({
-            levelId,
-            kind: 'speaker-center',
-            x: mediaX,
-            y: 0.56,
-            z: mediaZ,
-            rotation: wallYaw,
-            roomName: room.name,
-            channelRole: 'center',
-          })
+          if (mediaConsolePlaced) {
+            addElectronics({
+              levelId,
+              kind: 'speaker-center',
+              x: mediaX,
+              y: 0.56,
+              z: mediaZ,
+              rotation: wallYaw,
+              roomName: room.name,
+              channelRole: 'center',
+            })
+          }
           // Symmetric L/R Floorstanding Tower Speakers
           const spkOff = 1.32
           const lx = mediaX - tangX * spkOff
@@ -487,7 +567,7 @@ export function planFurnishingsAutoPopulate(
               channelRole: 'subwoofer',
             })
           }
-        } else {
+        } else if (mediaConsolePlaced) {
           addElectronics({
             levelId,
             kind: 'soundbar-dolby',
@@ -627,7 +707,7 @@ export function planFurnishingsAutoPopulate(
           const nxPos = anchorX + inNx * nsDist + tangX * nsOffset * side
           const nzPos = anchorZ + inNz * nsDist + tangZ * nsOffset * side
           if (insideRoom(nxPos, nzPos)) {
-            addFurniture({
+            const nightstandPlaced = addFurniture({
               levelId,
               kind: 'nightstand',
               x: nxPos,
@@ -635,7 +715,7 @@ export function planFurnishingsAutoPopulate(
               rotation: wallYaw,
               roomName: room.name,
             })
-            if (includeRugsAndDecor) {
+            if (nightstandPlaced && includeRugsAndDecor) {
               addFurniture({
                 levelId,
                 kind: 'table-lamp',
@@ -755,8 +835,9 @@ export function planFurnishingsAutoPopulate(
     if (room.kind === 'office') {
       const deskX = anchorX + inNx * 0.6
       const deskZ = anchorZ + inNz * 0.6
+      let deskPlaced = false
       if (includeInteriorFurniture && insideRoom(deskX, deskZ)) {
-        addFurniture({
+        deskPlaced = addFurniture({
           levelId,
           kind: 'standing-desk',
           x: deskX,
@@ -789,7 +870,7 @@ export function planFurnishingsAutoPopulate(
           })
         }
       }
-      if (includeElectronics && insideRoom(deskX, deskZ)) {
+      if (deskPlaced && includeElectronics && insideRoom(deskX, deskZ)) {
         addElectronics({
           levelId,
           kind: 'desktop-pc-dual-monitor',

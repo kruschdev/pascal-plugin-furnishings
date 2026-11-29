@@ -1,5 +1,5 @@
 /**
- * Export all 75 clean-room MIT procedural Furnishings, Electronics & Botanicals 3D CAD models
+ * Export all 83 clean-room MIT procedural Furnishings, Lighting, Electronics & Botanicals 3D CAD models
  * to binary `.glb` files in `assets/cad/`.
  */
 import fs from 'node:fs'

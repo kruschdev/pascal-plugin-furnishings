@@ -2,7 +2,7 @@
 
 /**
  * Left-rail EditorHostPanel for `krusch:furnishings`.
- * Auto-Furnish & Landscape controls, searchable 7-domain 75-item catalog browser,
+ * Auto-Furnish & Landscape controls, searchable 7-domain 83-item catalog browser,
  * precision X/Z/Yaw placement, and live staging + audit summary.
  */
 
@@ -15,6 +15,7 @@ import {
   auditSceneFurnishings,
   buildFurnishingsBom,
   buildFurnishingsSchedule,
+  classifyRoomStagingKind,
   searchFurnishingsCatalog,
 } from '../furnishings'
 import {
@@ -196,6 +197,16 @@ export default function FurnishingsHostPanel() {
     const ctx = { activeLevelId: levelId } as Parameters<typeof furnishingsAgentOperations.furnishings_place_item>[2]
 
     try {
+      const trimmedZone = defaultRoomName.trim()
+      const zoneKind = classifyRoomStagingKind(trimmedZone)
+      const isOutdoorLabel = trimmedZone.length > 0 && (zoneKind === 'yard' || zoneKind === 'patio')
+      const plantZoneName = item.indoorOnly
+        ? trimmedZone || 'Living Room'
+        : item.outdoorOnly
+          ? isOutdoorLabel
+            ? trimmedZone
+            : 'Yard'
+          : trimmedZone || 'Yard'
       const res =
         item.nodeType === 'furnishings:plant'
           ? furnishingsAgentOperations.furnishings_place_plant(
@@ -204,7 +215,7 @@ export default function FurnishingsHostPanel() {
                 plantKind: item.kind,
                 position: [px, 0, pz],
                 rotation: rotRad,
-                zoneName: item.indoorOnly ? defaultRoomName : 'Yard',
+                zoneName: plantZoneName,
                 season,
               },
               ctx,

@@ -139,20 +139,24 @@ export default function FurnishingsInspectorCard({ node }: { node?: AnyNode }) {
   }
 
   const applySwap = (patchInput: Record<string, unknown>) => {
-    const currentNodes = useScene.getState().nodes
-    const res = furnishingsAgentOperations.furnishings_swap_item(
-      currentNodes as unknown as Parameters<typeof furnishingsAgentOperations.furnishings_swap_item>[0],
-      { nodeId: raw.id, ...patchInput },
-    )
-    if (res.changes.update && res.changes.update.length > 0) {
-      runAsSingleSceneHistoryStep(useScene, () => {
-        updateNodes(
-          (res.changes.update ?? []).map((u) => ({
-            id: u.id as AnyNode['id'],
-            data: u.patch,
-          })),
-        )
-      })
+    try {
+      const currentNodes = useScene.getState().nodes
+      const res = furnishingsAgentOperations.furnishings_swap_item(
+        currentNodes as unknown as Parameters<typeof furnishingsAgentOperations.furnishings_swap_item>[0],
+        { nodeId: raw.id, ...patchInput },
+      )
+      if (res.changes.update && res.changes.update.length > 0) {
+        runAsSingleSceneHistoryStep(useScene, () => {
+          updateNodes(
+            (res.changes.update ?? []).map((u) => ({
+              id: u.id as AnyNode['id'],
+              data: u.patch,
+            })),
+          )
+        })
+      }
+    } catch {
+      // Ignore transient swap refusal if the selected node was concurrently removed
     }
   }
 

@@ -1,8 +1,8 @@
 /**
- * Renders a studio-lit 75-item WebGL contact sheet (`assets/cad-furnishings-catalog.png`),
+ * Renders a studio-lit 83-item WebGL contact sheet (`assets/cad-furnishings-catalog.png`),
  * individual thumbnails (`assets/cad/thumbnails/<id>.png`), and `assets/cad/catalog.json`
  * by loading every exported `.glb` via Three.js `GLTFLoader` in headless Chrome (hardware GL-EGL),
- * proving all 75 GLBs parse and render cleanly in a real browser.
+ * proving all 83 GLBs parse and render cleanly in a real browser.
  */
 
 import fs from 'node:fs'

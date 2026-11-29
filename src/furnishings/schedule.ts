@@ -5,7 +5,7 @@
  * Pure framework-free TypeScript: zero `three`, `react`, `@pascal-app/*`, or `next` imports.
  */
 
-import { csvCell, getFurnishingSpec } from './catalog'
+import { csvCell, deriveDisplayDimensionsM, getFurnishingSpec } from './catalog'
 import {
   BUDGET_TIER_MULTIPLIER,
   type BudgetTier,
@@ -175,6 +175,17 @@ export function buildFurnishingsSchedule(
     let wM = Math.max(0.01, safeNum(node.widthM, spec?.widthM ?? 0.8))
     let dM = Math.max(0.01, safeNum(node.depthM, spec?.depthM ?? 0.8))
     let hM = Math.max(0.01, safeNum(node.heightM, spec?.heightM ?? 0.8))
+
+    if (node.type === 'furnishings:electronics' && typeof node.screenDiagonalIn === 'number') {
+      const derived = deriveDisplayDimensionsM(kind, node.screenDiagonalIn)
+      const usesCatalogDefaults =
+        (node.widthM === undefined || node.widthM === spec?.widthM) &&
+        (node.heightM === undefined || node.heightM === spec?.heightM)
+      if (derived && (usesCatalogDefaults || node.screenDiagonalIn !== spec?.defaultScreenDiagonalIn)) {
+        wM = derived.widthM
+        hM = derived.heightM
+      }
+    }
 
     if (node.type === 'furnishings:plant') {
       const matKey = String(node.maturity ?? 'mature') as PlantMaturity

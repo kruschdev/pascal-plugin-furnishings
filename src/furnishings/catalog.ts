@@ -1,14 +1,45 @@
 /**
- * 75-Item Parametric Furnishings, Electronics/AV & Botanical Catalog (`src/furnishings/catalog.ts`).
+ * 83-Item Parametric Furnishings, Lighting, Electronics/AV & Botanical Catalog (`src/furnishings/catalog.ts`).
  *
  * Strict Non-Cabinetry Invariant: covers Seating (12), Tables & Desks (11),
- * Beds & Freestanding Storage (9), TVs/Audio/Computers (14), Soft Goods/Lighting/Decor (8),
+ * Beds & Freestanding Storage (9), TVs/Audio/Computers (14), Rugs/Architectural Lights/Decor (16),
  * Outdoor/Patio Living (6), and Trees/Bushes/Houseplants (15). Zero built-in kitchen/bath cabinetry.
  *
  * Pure framework-free TypeScript: zero `three`, `react`, `@pascal-app/*`, or `next` imports.
  */
 
-import type { FurnishingCatalogItem, FurnishingDomain, FurnishingElectricalDemand } from './types'
+import { type FurnishingCatalogItem, type FurnishingDomain, type FurnishingElectricalDemand, round3 } from './types'
+
+const HYPOT_16_9 = Math.hypot(16, 9)
+
+/**
+ * Derive physical 16:9 display width & height (meters) from a screen diagonal (inches)
+ * for `tv-oled-wall`, `tv-oled-stand`, and `projector-screen`.
+ */
+export function deriveDisplayDimensionsM(
+  kind: string,
+  screenDiagonalIn: number | undefined,
+): { readonly widthM: number; readonly heightM: number } | null {
+  if (
+    (kind !== 'tv-oled-wall' && kind !== 'tv-oled-stand' && kind !== 'projector-screen') ||
+    typeof screenDiagonalIn !== 'number' ||
+    !Number.isFinite(screenDiagonalIn)
+  ) {
+    return null
+  }
+  const clampedIn = Math.min(150, Math.max(13, screenDiagonalIn))
+  const diagM = clampedIn * 0.0254
+  const activeW = diagM * (16 / HYPOT_16_9)
+  const activeH = diagM * (9 / HYPOT_16_9)
+  if (kind === 'projector-screen') {
+    // 4cm perimeter velvet border per side
+    return { widthM: round3(activeW + 0.08), heightM: round3(activeH + 0.08) }
+  }
+  if (kind === 'tv-oled-stand') {
+    return { widthM: round3(activeW), heightM: round3(activeH + 0.08) }
+  }
+  return { widthM: round3(activeW), heightM: round3(activeH) }
+}
 
 /**
  * Derive standardized cross-trade `electricalDemand` metadata for `@kruschdev/pascal-plugin-electrical`

@@ -3,7 +3,7 @@
  *
  * Exports the full Pascal Plugin API v1 surface:
  * - `furnishingsPlugin`: Core `Plugin` manifest (`apiVersion: 1`, 4 `furnishings:*` node kinds + InspectorExtension)
- * - `furnishingsHostPanel`: Left-rail `EditorHostPanel` (Auto-Furnish & Landscape + 75-item catalog browser)
+ * - `furnishingsHostPanel`: Left-rail `EditorHostPanel` (Auto-Furnish & Landscape + 83-item catalog browser)
  * - `furnishingsScheduleView`: Full-pane `EditorHostView` (5-tab Room, Electronics/Power, Botanicals, Audit & CSI BOM view)
  * - `furnishingsChatExtension`: `PluginChatExtension` (`/` actions + persisted tool cards)
  */

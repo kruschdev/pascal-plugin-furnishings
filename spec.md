@@ -18,13 +18,13 @@
 
 ## 3. Canonical Pascal Scene Nodes (`schemaVersion: 1`)
 1. `furnishings:assembly` (`frnasm_*`): Whole-building style preset, budget tier, botanical season, and feature toggles.
-2. `furnishings:item` (`frnitm_*`): 46 furniture, decor, and outdoor patio kinds with wood/fabric/metal finishes, dimensions, pricing, and optional `customGlbUrl`.
+2. `furnishings:item` (`frnitm_*`): 54 furniture, lighting, decor, and outdoor patio kinds with wood/fabric/metal finishes, dimensions, pricing, and optional `customGlbUrl`.
 3. `furnishings:electronics` (`frnav_*`): 14 TV, projector, audio speaker, subwoofer, AV rack, turntable, and computer workstation kinds with screen diagonal, mount style, channel role, display state, and wattage (`wattageW`).
 4. `furnishings:plant` (`frnplt_*`): 15 tree, bush, hedge, shrub, grass, and houseplant kinds with species, maturity (`sapling`..`specimen`), season (`spring`..`winter`), placement, pot style, canopy radius, and deterministic `seed`.
 
 ## 4. Verification Gates
 - `bun run check-types` (`tsc --noEmit` with `strict: true`, `noUncheckedIndexedAccess: true`)
-- `bun test src` (catalog, non-cabinetry invariant, URL/CSV security, auto-populate, all audit rules, all 75 procedural CAD models with 0 NaN & `min.y >= -0.02`, fresh material isolation, seasonal variation, all 8 agent operations)
+- `bun test src` (catalog, non-cabinetry invariant, URL/CSV security, auto-populate, all audit rules, all 83 procedural CAD models with 0 NaN & `min.y >= -0.02`, fresh material isolation, seasonal variation, all 8 agent operations)
 - `bun run check:render` (5/5 entry boundary gates + root negative probe)
 - `bun run build` (production ESM + `.d.ts` + zero `jsxDEV` + external `@kruschdev/pascal-mep-kernel` guard)
-- `bun run export:cad` (75 binary `.glb` models with valid `glTF` header)
+- `bun run export:cad` (83 binary `.glb` models with valid `glTF` header)

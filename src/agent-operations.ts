@@ -12,6 +12,7 @@ import { type FurnishingAuditResult, auditSceneFurnishings } from './furnishings
 import { type FurnishingsAutoPopulateOptions, planFurnishingsAutoPopulate } from './furnishings/autopopulate'
 import {
   buildFurnishingElectricalDemand,
+  deriveDisplayDimensionsM,
   getFurnishingSpec,
   isSafeAssetBaseUrl,
   searchFurnishingsCatalog,
@@ -278,6 +279,7 @@ export const furnishingsAgentOperations = {
       typeof input.screenDiagonalIn === 'number' && Number.isFinite(input.screenDiagonalIn)
         ? Math.min(150, Math.max(13, input.screenDiagonalIn))
         : spec.defaultScreenDiagonalIn
+    const derivedDims = deriveDisplayDimensionsM(spec.kind, resolvedScreenDiag)
 
     const node = {
       object: 'node',
@@ -294,9 +296,9 @@ export const furnishingsAgentOperations = {
       ...(resolvedScreenDiag !== undefined ? { screenDiagonalIn: resolvedScreenDiag } : {}),
       mountStyle: input.mountStyle ?? spec.defaultMountStyle ?? 'stand',
       finish: input.finish ?? 'matte-black',
-      widthM: spec.widthM,
+      widthM: derivedDims?.widthM ?? spec.widthM,
       depthM: spec.depthM,
-      heightM: spec.heightM,
+      heightM: derivedDims?.heightM ?? spec.heightM,
       wattageW,
       channelRole: input.channelRole ?? spec.defaultChannelRole ?? 'aux',
       screenState: input.screenState ?? 'ambient',
@@ -478,7 +480,14 @@ export const furnishingsAgentOperations = {
     } else if (existing.type === 'furnishings:electronics') {
       if (input.electronicsFinish) patch.finish = input.electronicsFinish
       if (typeof input.screenDiagonalIn === 'number' && Number.isFinite(input.screenDiagonalIn)) {
-        patch.screenDiagonalIn = Math.min(150, Math.max(13, input.screenDiagonalIn))
+        const clampedDiag = Math.min(150, Math.max(13, input.screenDiagonalIn))
+        patch.screenDiagonalIn = clampedDiag
+        const effectiveKind = typeof patch.itemKind === 'string' ? patch.itemKind : String(existing.itemKind ?? '')
+        const derivedDims = deriveDisplayDimensionsM(effectiveKind, clampedDiag)
+        if (derivedDims) {
+          patch.widthM = derivedDims.widthM
+          patch.heightM = derivedDims.heightM
+        }
       }
       if (input.screenState) patch.screenState = input.screenState
     } else if (existing.type === 'furnishings:plant') {

@@ -10,7 +10,7 @@
  */
 
 import { useScene } from '@pascal-app/editor'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   auditSceneFurnishings,
   buildFurnishingsBom,
@@ -47,6 +47,16 @@ export default function FurnishingsScheduleView() {
     setSalesTaxPct,
   } = useFurnishingsUi()
   const [copiedMsg, setCopiedMsg] = useState('')
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    }
+  }, [])
 
   const sceneRec = nodes as unknown as Readonly<Record<string, SceneNodeLike>>
   const schedule = useMemo(
@@ -61,11 +71,20 @@ export default function FurnishingsScheduleView() {
 
   const copyCsv = async (kind: 'schedule' | 'bom') => {
     const csv = kind === 'bom' ? formatFurnishingsBomCsv(bom) : formatFurnishingsScheduleCsv(schedule)
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current)
+      toastTimerRef.current = null
+    }
     try {
       await navigator.clipboard.writeText(csv)
+      if (!mountedRef.current) return
       setCopiedMsg(`Copied ${kind.toUpperCase()} CSV (${csv.split('\n').length} rows)`)
-      setTimeout(() => setCopiedMsg(''), 2500)
+      toastTimerRef.current = setTimeout(() => {
+        setCopiedMsg('')
+        toastTimerRef.current = null
+      }, 2500)
     } catch {
+      if (!mountedRef.current) return
       setCopiedMsg('Clipboard unavailable in this host.')
     }
   }
