@@ -296,7 +296,7 @@ export default function FurnishingsScheduleView() {
             </thead>
             <tbody>
               {bom.lines.map((line) => (
-                <tr key={`${line.csiDivision}-${line.sku}-${line.brand}-${line.finishSummary}-${line.unitPriceUsd}`} style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+                <tr key={`${line.csiDivision}-${line.kind}-${line.sku}-${line.brand}-${line.finishSummary}-${line.unitPriceUsd}`} style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
                   <td style={{ padding: 6 }}>{line.csiDivision}</td>
                   <td style={{ padding: 6, fontFamily: 'ui-monospace, monospace' }}>{line.sku}</td>
                   <td style={{ padding: 6, fontWeight: 600 }}>{line.label}</td>
