@@ -196,4 +196,47 @@ describe('Auto-Furnishing, Exterior Landscaping & Ergonomics/Clearance/AV/Botani
     expect(audit.findings.some((f) => f.code === 'FRN-ELC-01')).toBe(true)
     expect(audit.totalElectricalDemandW).toBe(1650)
   })
+
+  test('detects wall-mounted TV placed over a window opening (FRN-CLR-03) and passes on solid wall', () => {
+    const scene = buildSampleHouseScene()
+    // Add a window on west wall w_west ([0, 0] -> [0, 10]) at u = 5.0 (x = 0, z = 5.0, width = 1.6m, y = 0.9..2.3m)
+    const sceneWithWin: Record<string, SceneNodeLike> = {
+      ...scene,
+      win_west: {
+        id: 'win_west',
+        type: 'window',
+        parentId: 'w_west',
+        position: [5.0, 1.6, 0],
+        width: 1.6,
+        height: 1.4,
+      },
+      frnav_tv_on_window: {
+        id: 'frnav_tv_on_window',
+        type: 'furnishings:electronics',
+        itemKind: 'tv-oled-wall',
+        mountStyle: 'wall-mount',
+        name: 'TV Blocking Window',
+        parentId: 'level_1',
+        roomName: 'Living Room',
+        position: [0.18, 1.15, 5.0],
+        rotation: Math.PI / 2,
+        widthM: 1.45,
+        depthM: 0.06,
+        heightM: 0.83,
+      },
+    }
+    const badAudit = auditSceneFurnishings(sceneWithWin)
+    expect(badAudit.findings.some((f) => f.code === 'FRN-CLR-03' && f.severity === 'error')).toBe(true)
+
+    // Move TV onto solid opening-free span of west wall (z = 2.0) -> 0 FRN-CLR-03 errors
+    const goodScene: Record<string, SceneNodeLike> = {
+      ...sceneWithWin,
+      frnav_tv_on_window: {
+        ...sceneWithWin.frnav_tv_on_window!,
+        position: [0.18, 1.15, 2.0],
+      },
+    }
+    const goodAudit = auditSceneFurnishings(goodScene)
+    expect(goodAudit.findings.some((f) => f.code === 'FRN-CLR-03')).toBe(false)
+  })
 })

@@ -221,6 +221,52 @@ export function auditSceneFurnishings(
     }
   }
 
+  // 2b. FRN-CLR-03: Wall-mounted item / tall furniture window glazing occlusion check
+  for (const it of items) {
+    if (it.isFloorCovering || it.isCeilingMounted || it.isDeskTopItem) continue
+    if (it.kind === 'curtains-drapes' || it.node.type === 'furnishings:plant') continue
+    const isWallMounted =
+      it.isWallMounted ||
+      it.node.mountStyle === 'wall' ||
+      it.kind === 'tv-oled-wall' ||
+      it.kind === 'art-framed-large' ||
+      it.kind === 'mirror-full-length' ||
+      it.kind === 'light-wall-sconce' ||
+      it.kind === 'projector-screen-120'
+    if (!isWallMounted && it.heightM < 1.4) continue
+
+    for (const wp of anatomy.windowPrisms) {
+      if (it.levelId && wp.levelId && it.levelId !== wp.levelId) continue
+      // Expand perpendicular to the wall (thin axis <= 0.35m) by 0.35m so flush wall-mounts
+      // and tall cabinetry pushed against window glazing are caught, without false positives
+      // on items cleanly placed beside a window jamb along the wall axis.
+      const spanX = wp.aabb.maxX - wp.aabb.minX
+      const spanZ = wp.aabb.maxZ - wp.aabb.minZ
+      const padX = spanX < spanZ ? 0.35 : 0.04
+      const padZ = spanZ < spanX ? 0.35 : 0.04
+      const expanded = {
+        minX: wp.aabb.minX - padX,
+        maxX: wp.aabb.maxX + padX,
+        minY: wp.aabb.minY,
+        maxY: wp.aabb.maxY,
+        minZ: wp.aabb.minZ - padZ,
+        maxZ: wp.aabb.maxZ + padZ,
+      }
+      if (orientedPrismIntersectsAabb3(it.prism, expanded)) {
+        findings.push({
+          code: 'FRN-CLR-03',
+          severity: 'error',
+          category: 'clearance',
+          nodeId: it.node.id,
+          roomName: it.roomName,
+          message: `"${it.label}" overlaps window opening (${wp.id}).`,
+          recommendation: 'Mount TVs, wall decor, sconces, and tall storage on solid opening-free wall spans.',
+        })
+        break
+      }
+    }
+  }
+
   // 3. FRN-ERG-01: Coffee table to sofa ergonomic reach (0.35m - 0.60m ideal)
   const sofas = items.filter((it) => it.kind.startsWith('sofa-') || it.kind === 'loveseat')
   const coffeeTables = items.filter((it) => it.kind === 'coffee-table')

@@ -11,7 +11,7 @@ An open-source, MIT-licensed **FF&E, Consumer Electronics/AV/Workstations, Archi
 
 ![Live Pascal Editor Walkthrough: Real-World Cabinetry & Lighting SKUs, Furnishings & Plants, and Automatic Electrical Coordination on American Craftsman Bungalow](https://github.com/kruschdev/pascal-plugin-furnishings/releases/download/v0.1.0/demo-walkthrough.gif)
 
-**[Watch Full 720p HD Narrated Walkthrough Video Recorded in Pascal Editor (`v0.1.0` Release Asset, 2m 02s)](https://github.com/kruschdev/pascal-plugin-furnishings/releases/download/v0.1.0/demo-walkthrough.mp4)**
+**[Watch Full 720p HD Narrated Walkthrough Video Recorded in Pascal Editor (`v0.1.0` Release Asset, 2m 09s)](https://github.com/kruschdev/pascal-plugin-furnishings/releases/download/v0.1.0/demo-walkthrough.mp4)**
 
 ### All 83 Procedural MIT 3D CAD Models (Zero External Server Required)
 
@@ -40,7 +40,7 @@ I built `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`
 - **Room- & Site-Aware Auto-Furnishing + Exterior Landscaping (`furnishings_autopopulate`)**: Consumes `@kruschdev/pascal-mep-kernel/anatomy` (`compileBuildingAnatomy`) to detect rooms (living, media/theater, bedroom, dining, home office, entryway, patio), solid opening-free walls, doorway swing zones, and the building exterior footprint. Stages style-coherent furniture, AV/workstations, indoor houseplants, foundation bushes, rear privacy hedges, and shade/ornamental trees outside foundation root setbacks.
 - **Procedural Botanical Engine**: Seeded deterministic branching (`mulberry32`) for deciduous trees, evergreens, palms, shrubs, hedges, ornamental grasses, and potted houseplants with live **season switching** (`spring`, `summer`, `autumn`, `winter` bare deciduous branches), **growth maturity** (`sapling`, `juvenile`, `mature`, `specimen`), and **pot/planter styles** (`none`, `terracotta`, `ceramic-white`, `ceramic-charcoal`, `woven-basket`, `concrete-trough`, `cedar-box`).
 - **Ergonomics, Clearance, AV Acoustics, Electrical & Botanical Audits (`furnishings_audit_layout`)**:
-  - `FRN-CLR-01` / `FRN-CLR-02`: 3D footprint overlap & doorway egress clearance checks (`>= 0.914m / 36"`).
+  - `FRN-CLR-01` / `FRN-CLR-02` / `FRN-CLR-03`: 3D footprint overlap, doorway egress clearance (`>= 0.914m / 36"`), and window-opening occlusion checks for wall-mounted TVs, decor, sconces, and tall furniture.
   - `FRN-ERG-01`: Coffee table to sofa legroom reach check (`0.35m–0.55m`).
   - `FRN-AV-01` / `FRN-AV-02`: TV viewing distance (THX/SMPTE FOV), eye-level mounting height, and L/R stereo speaker symmetry checks.
   - `FRN-ELC-01` / `FRN-ELC-02`: Room plug-in AV/workstation load aggregation (`> 1440W` 80% 15A branch circuit warning) and receptacle proximity check against `krusch:electrical`.
@@ -62,7 +62,7 @@ I built `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`
 
 ```bash
 bun install
-bun run check        # tsc --noEmit + 29 bun tests + 5/5 entry boundary gates + production dist/ build
+bun run check        # tsc --noEmit + 30 bun tests + 5/5 entry boundary gates + production dist/ build
 bun run export:cad   # Export all 83 clean-room binary .glb models into assets/cad/
 ```
 

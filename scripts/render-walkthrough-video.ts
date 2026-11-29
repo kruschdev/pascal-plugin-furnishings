@@ -484,13 +484,15 @@ try {
   await sleep(450)
   await smoothClick('Furnishings & Plants', 5)
   await sleep(750)
-  await placeFurnishing('3-Seat Upholstered Sofa', -3.4, -1.6, 'Living & Dining Room', '0')
-  await placeFurnishing('Coffee Table', -3.4, -2.65, 'Living & Dining Room', '0')
-  await placeFurnishing('65" Wall-Mounted 4K OLED TV', -6.15, -2.1, 'Living & Dining Room', '90')
+  await placeFurnishing('3-Seat Upholstered Sofa', -5.15, -2.55, 'Living & Dining Room', '0')
+  await placeFurnishing('Coffee Table', -5.15, -1.3, 'Living & Dining Room', '0')
+  await placeFurnishing('65" Wall-Mounted 4K OLED TV', -5.15, 0.7, 'Living & Dining Room', '180')
   await placeFurnishing('Dual-27" Desktop PC', 3.2, -3.1, 'Front Study / Bed 3', '0')
-  await placeFurnishing('Fiddle-Leaf Fig', -1.5, -2.0, 'Living & Dining Room', '0')
-  await setBanner('3 / 5 · Staged Sofa, Coffee Table, Wall OLED TV, Dual-27" PC Rig & Fiddle-Leaf Fig')
-  await orbitCanvas(130, 12, 22, 0)
+  await placeFurnishing('Fiddle-Leaf Fig', -1.7, -1.6, 'Living & Dining Room', '0')
+  await setBanner('3 / 5 · Wall OLED TV on Solid Wall, Sofa, Coffee Table, Dual-27" PC & Fiddle-Leaf Fig')
+  // Orbit counter-clockwise to the South-East porch view so the glowing 65" OLED TV on the solid
+  // interior wall (Z=0.70, facing -Z) and the completely clear West window are front-and-center
+  await orbitCanvas(-240, 10, 28, 0)
   await padToChapterEnd(2, 'ch03_furnishings')
 
   // ─── CHAPTER 4: Procedural Trees, Bushes & Shrubs Around Craftsman Porch ─────
@@ -503,7 +505,7 @@ try {
   await placeFurnishing('Boxwood', -2.0, -8.8, 'Front Yard', '0')
   await placeFurnishing('Boxwood', 2.0, -8.8, 'Front Yard', '0')
   await setCursor(-40, -40)
-  await orbitCanvas(-160, 16, 26, 120)
+  await orbitCanvas(90, 14, 24, 120)
   await padToChapterEnd(3, 'ch04_plants')
 
   // ─── CHAPTER 5: Electrical Interop (TV Plug, Real Lighting, 3-Way) + Real BOM ─
