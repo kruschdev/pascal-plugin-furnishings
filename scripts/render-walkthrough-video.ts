@@ -456,24 +456,24 @@ try {
     }
   }
 
-  // ─── CHAPTER 1: Real-World Cabinetry SKUs in Craftsman Kitchen ───────────────
+  // ─── CHAPTER 1: Real-World Cabinetry SKUs in Craftsman Kitchen (West Wall + Island, French Doors 100% Clear) ─
   console.log('Recording Chapter 1: Real-World Cabinetry SKUs...')
   await setBanner('1 / 5 · Real-World Cabinetry SKUs — Hampton Bay, American Woodmark & KraftMaid')
   await holdFrames(10, 'ch01_start')
-  await placeCatalogSku('HB-WP2484-SHK', -5.75, 5.95, 'Kitchen & Mudroom', '0')
-  await placeCatalogSku('AW-SB36-RDG', -4.55, 5.95, 'Kitchen & Mudroom', '0')
-  await placeCatalogSku('KM-3DB30-SHK', -3.55, 5.95, 'Kitchen & Mudroom', '0')
-  await placeCatalogSku('KM-ISL72-MRN', -3.85, 3.65, 'Kitchen & Mudroom', '0')
-  await setBanner('1 / 5 · 4 Real-World Cabinetry SKUs Placed (Hampton Bay · Woodmark · KraftMaid)')
-  await orbitCanvas(140, 14, 24, -60)
+  await placeCatalogSku('HB-WP2484-SHK', -6.08, 5.1, 'Kitchen & Mudroom', '90')
+  await placeCatalogSku('AW-SB36-RDG', -6.08, 3.2, 'Kitchen & Mudroom', '90')
+  await placeCatalogSku('KM-3DB30-SHK', -6.08, 1.95, 'Kitchen & Mudroom', '90')
+  await placeCatalogSku('KM-ISL72-MRN', -3.3, 3.2, 'Kitchen & Mudroom', '90')
+  await setBanner('1 / 5 · 4 Real-World Cabinetry SKUs — Sink Under Window, French Doors 100% Clear')
+  await orbitCanvas(130, 14, 24, -70)
   await padToChapterEnd(0, 'ch01_cabinetry')
 
-  // ─── CHAPTER 2: Real-World Architectural Lighting SKUs ───────────────────────
+  // ─── CHAPTER 2: Real-World Architectural Lighting SKUs (Auto Ceiling & Under-Cabinet Elevation) ─
   console.log('Recording Chapter 2: Real-World Architectural Lighting SKUs...')
-  await setBanner('2 / 5 · Real-World Architectural Lighting SKUs — Kichler & Commercial Electric')
-  await placeCatalogSku('KCH-43997BK', -3.85, 3.65, 'Kitchen & Mudroom', '0')
-  await placeCatalogSku('CE-UC24-5CCT', -3.55, 5.95, 'Kitchen & Mudroom', '0')
-  await setBanner('2 / 5 · Placed Kichler 5-Light Linear Island Chandelier & 5CCT LED Task Bar (.glb)')
+  await setBanner('2 / 5 · Real-World Lighting SKUs — Auto Ceiling & Under-Cabinet Mount Heights')
+  await placeCatalogSku('KCH-43997BK', -3.3, 3.2, 'Kitchen & Mudroom', '90')
+  await placeCatalogSku('CE-UC24-5CCT', -6.1, 1.95, 'Kitchen & Mudroom', '90')
+  await setBanner('2 / 5 · Kichler 5-Light Chandelier (2.19m) & 5CCT LED Task Bar (1.38m AFF)')
   await orbitCanvas(-120, -10, 22, 0)
   await padToChapterEnd(1, 'ch02_lighting')
 
@@ -484,11 +484,11 @@ try {
   await sleep(450)
   await smoothClick('Furnishings & Plants', 5)
   await sleep(750)
-  await placeFurnishing('3-Seat Upholstered Sofa', -3.5, -1.8, 'Living & Dining Room', '0')
-  await placeFurnishing('Coffee Table', -3.5, -2.85, 'Living & Dining Room', '0')
+  await placeFurnishing('3-Seat Upholstered Sofa', -3.4, -1.6, 'Living & Dining Room', '0')
+  await placeFurnishing('Coffee Table', -3.4, -2.65, 'Living & Dining Room', '0')
   await placeFurnishing('65" Wall-Mounted 4K OLED TV', -6.15, -2.1, 'Living & Dining Room', '90')
   await placeFurnishing('Dual-27" Desktop PC', 3.2, -3.1, 'Front Study / Bed 3', '0')
-  await placeFurnishing('Fiddle-Leaf Fig', -5.7, -4.3, 'Living & Dining Room', '0')
+  await placeFurnishing('Fiddle-Leaf Fig', -1.5, -2.0, 'Living & Dining Room', '0')
   await setBanner('3 / 5 · Staged Sofa, Coffee Table, Wall OLED TV, Dual-27" PC Rig & Fiddle-Leaf Fig')
   await orbitCanvas(130, 12, 22, 0)
   await padToChapterEnd(2, 'ch03_furnishings')
