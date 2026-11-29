@@ -43,8 +43,8 @@ I built `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`
 |---|---|---|
 | `@kruschdev/pascal-plugin-furnishings` | Full Pascal Editor plugin, left-rail panel, 5-tab schedule view, live inspector, chat cards | Browser + `@pascal-app/editor` |
 | `@kruschdev/pascal-plugin-furnishings/render` | Read-only 3D/2D node renderer manifest (`furnishingsRenderPlugin`) | Zero `@pascal-app/editor` or `next` |
-| `@kruschdev/pascal-plugin-furnishings/furnishings` | Pure 75-item catalog, anatomy adapter, auto-furnisher, audit engine, schedule & CSI BOM + CSV | Zero React, Three.js, or `@pascal-app/*` |
-| `@kruschdev/pascal-plugin-furnishings/cad` | 75 procedural MIT Three.js CAD builders + fresh-per-build PBR material pool | Zero React or `@pascal-app/*` |
+| `@kruschdev/pascal-plugin-furnishings/furnishings` | Pure 83-item catalog, anatomy adapter, auto-furnisher, audit engine, schedule & CSI BOM + CSV | Zero React, Three.js, or `@pascal-app/*` |
+| `@kruschdev/pascal-plugin-furnishings/cad` | 83 procedural MIT Three.js CAD builders + per-build memoized PBR material pool | Zero React or `@pascal-app/*` |
 | `@kruschdev/pascal-plugin-furnishings/agent-tools` | 8 pure Zod tool contracts for Pascal AI Chat & MCP | Zero React, Three.js, or `@pascal-app/editor` |
 | `@kruschdev/pascal-plugin-furnishings/agent-operations` | Pure headless scene operations returning `{ result, changes }` | Zero React, Three.js, or `@pascal-app/editor` |
 
@@ -52,8 +52,8 @@ I built `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`
 
 ```bash
 bun install
-bun run check        # tsc --noEmit + bun test src + 5/5 entry boundary gates + production dist/ build
-bun run export:cad   # Export all 75 clean-room binary .glb models into assets/cad/
+bun run check        # tsc --noEmit + 29 bun tests + 5/5 entry boundary gates + production dist/ build
+bun run export:cad   # Export all 83 clean-room binary .glb models into assets/cad/
 ```
 
 ## License

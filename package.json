@@ -1,7 +1,7 @@
 {
   "name": "@kruschdev/pascal-plugin-furnishings",
   "version": "0.1.0",
-  "description": "FF&E, Consumer Electronics/AV/Computers, Soft Goods, Outdoor Living, and Procedural Botanicals & Landscape Plants (trees, bushes, hedges, houseplants) plugin for Pascal Editor with 75 parametric 3D CAD items, room-aware auto-furnishing, ergonomics/clearance/AV/electrical audits, and CSI Div 12/27/32 priced BOMs.",
+  "description": "FF&E, Consumer Electronics/AV/Computers, Architectural Lighting, Soft Goods, Outdoor Living, and Procedural Botanicals & Landscape Plants (trees, bushes, hedges, houseplants) plugin for Pascal Editor with 83 parametric 3D CAD items, room-aware auto-furnishing, ergonomics/clearance/AV/electrical audits, and CSI Div 12/27/32 priced BOMs.",
   "author": "Kevin Ruschman <kruschdev@users.noreply.github.com>",
   "license": "MIT",
   "repository": {
