@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import type { AgentContext, SceneNodes } from '@pascal-app/core/agent-operations'
 import { Box3, type Mesh, type MeshStandardMaterial } from 'three'
 import { furnishingsAgentOperations } from '../agent-operations'
-import { buildFurnishingCadByKind } from '../cad/catalog'
+import { FURNISHINGS_CAD_CATALOG, buildFurnishingCadByKind } from '../cad/catalog'
 import { buildFurnitureCad } from '../cad/furniture-geometry'
 import {
   DOMAIN_LABELS,
@@ -287,10 +287,26 @@ describe('Audit-Fix v3 Regressions (B1–B8, O1–O4, C1–C3)', () => {
     const walkthrough = fs.readFileSync(path.join(rootDir, 'scripts/render-walkthrough-video.ts'), 'utf8')
     expect(walkthrough).not.toContain('search 83')
 
-    const glbFiles = fs.readdirSync(path.join(rootDir, 'assets/cad')).filter((f) => f.endsWith('.glb'))
-    expect(glbFiles.length).toBe(FURNISHINGS_CATALOG.length)
-    expect(glbFiles).toContain('vent-grate-floor-brass.glb')
-    expect(glbFiles).toContain('vent-grate-wall-linear.glb')
-    expect(glbFiles).toContain('vent-grille-return-flush.glb')
+    const cadIds = FURNISHINGS_CAD_CATALOG.map((entry) => entry.id)
+    expect(cadIds.length).toBe(FURNISHINGS_CATALOG.length)
+    expect(cadIds).toContain('vent-grate-floor-brass')
+    expect(cadIds).toContain('vent-grate-wall-linear')
+    expect(cadIds).toContain('vent-grille-return-flush')
+
+    const cadCatalogDoc = fs.readFileSync(path.join(rootDir, 'docs/CAD-CATALOG.md'), 'utf8')
+    expect(cadCatalogDoc).toContain(`# ${FURNISHINGS_CATALOG.length}-Model`)
+    expect(cadCatalogDoc).toContain('`vent-grate-floor-brass`')
+    expect(cadCatalogDoc).toContain('`vent-grate-wall-linear`')
+    expect(cadCatalogDoc).toContain('`vent-grille-return-flush`')
+
+    // assets/ is .gitignore'd in clean CI checkouts; verify exported GLBs whenever present locally
+    const cadDir = path.join(rootDir, 'assets/cad')
+    if (fs.existsSync(cadDir)) {
+      const glbFiles = fs.readdirSync(cadDir).filter((f) => f.endsWith('.glb'))
+      expect(glbFiles.length).toBe(FURNISHINGS_CATALOG.length)
+      expect(glbFiles).toContain('vent-grate-floor-brass.glb')
+      expect(glbFiles).toContain('vent-grate-wall-linear.glb')
+      expect(glbFiles).toContain('vent-grille-return-flush.glb')
+    }
   })
 })
