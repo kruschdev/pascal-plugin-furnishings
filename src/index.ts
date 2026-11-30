@@ -3,7 +3,7 @@
  *
  * Exports the full Pascal Plugin API v1 surface:
  * - `furnishingsPlugin`: Core `Plugin` manifest (`apiVersion: 1`, 4 `furnishings:*` node kinds + InspectorExtension)
- * - `furnishingsHostPanel`: Left-rail `EditorHostPanel` (Auto-Furnish & Landscape + 83-item catalog browser)
+ * - `furnishingsHostPanel`: Left-rail `EditorHostPanel` (Auto-Furnish & Landscape + 86-item catalog browser)
  * - `furnishingsScheduleView`: Full-pane `EditorHostView` (5-tab Room, Electronics/Power, Botanicals, Audit & CSI BOM view)
  * - `furnishingsChatExtension`: `PluginChatExtension` (`/` actions + persisted tool cards)
  */
@@ -80,7 +80,7 @@ export const furnishingsHostPanel: EditorHostPanel = {
   summary:
     `${FURNISHINGS_CATALOG.length} parametric non-cabinetry furnishings, TVs, speakers, computers, patio pieces, and procedural trees, bushes & houseplants.`,
   description:
-    'Stage complete interiors and exterior landscapes on top of @kruschdev/pascal-mep-kernel with zero external server required: seating, tables, desks, beds, freestanding storage, OLED TVs, surround audio, workstations, rugs, patio living, and seasonal trees/bushes/plants with ergonomics/clearance/AV/electrical audits and CSI Div 12/27/32 BOMs.',
+    'Stage complete interiors and exterior landscapes on top of @kruschdev/pascal-mep-kernel with zero external server required: seating, tables, desks, beds, freestanding storage, OLED TVs, surround audio, workstations, rugs, architectural lighting & HVAC grates, patio living, and seasonal trees/bushes/plants with ergonomics/clearance/AV/electrical audits and CSI Div 12/23/26/27/32 BOMs.',
   category: 'Architecture & Interiors',
   creator: {
     name: 'Kevin Ruschman (@kruschdev)',
@@ -97,7 +97,7 @@ export const furnishingsScheduleView: EditorHostView = {
   pluginId: FURNISHINGS_PLUGIN_ID,
   label: 'Furnishings Schedule',
   description:
-    'Room-by-room FF&E staging, electronics wattage handoff, landscape botanical schedule, clearance/ergonomics audit, and CSI Div 12/27/32 BOM CSV.',
+    'Room-by-room FF&E staging, electronics wattage handoff, landscape botanical schedule, clearance/ergonomics audit, and CSI Div 12/23/26/27/32 BOM CSV.',
   icon: { kind: 'iconify', name: 'lucide:clipboard-list' },
   component: () => import('./ui/schedule-view'),
   workspaces: ['edit'],
@@ -132,7 +132,7 @@ export const furnishingsChatExtension: PluginChatExtension = {
     {
       id: 'furnishings-bom',
       label: 'FF&E & Landscape BOM',
-      hint: 'Generate CSI Division 12/27/32 schedule, electrical load handoff, and formula-safe CSV export',
+      hint: 'Generate CSI Division 12/23/26/27/32 schedule, electrical load handoff, and formula-safe CSV export',
       prompt: 'Run furnishings_generate_schedule and summarize room totals, plug-in wattage, and grand total.',
     },
   ],

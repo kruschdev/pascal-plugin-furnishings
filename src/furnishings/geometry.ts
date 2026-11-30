@@ -262,6 +262,7 @@ export function extractBuildingFurnishingsAnatomy(
     // Extract electrical receptacles for outlet proximity checks
     for (const node of Object.values(nodes)) {
       if (!belongsToLevel(nodes, node, levelId)) continue
+      if (node.visible === false) continue
       if (node.type === 'electrical:device') {
         const devKind = String(node.deviceKind ?? node.kind ?? '').toLowerCase()
         if (devKind.includes('receptacle') || devKind.includes('outlet') || devKind.includes('gfci') || devKind.includes('usb')) {

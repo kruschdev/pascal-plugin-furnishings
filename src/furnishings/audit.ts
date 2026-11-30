@@ -68,6 +68,7 @@ type AuditedItem = {
   readonly isWallMounted: boolean
   readonly isCeilingMounted: boolean
   readonly isHardwiredLight: boolean
+  readonly indoorOnly: boolean
   readonly outdoorOnly: boolean
   readonly minFoundationClearanceM: number
   readonly prism: OrientedPrismY
@@ -142,6 +143,15 @@ function extractAuditedItems(nodes: Readonly<Record<string, SceneNodeLike>>): Au
       yMax: y + heightM,
     })
 
+    const isWallMounted =
+      kind === 'vent-grille-return-flush'
+        ? y < 2.1
+        : Boolean(spec?.isWallMounted || node.mountStyle === 'wall-mount')
+    const isCeilingMounted =
+      kind === 'vent-grille-return-flush'
+        ? y >= 2.1
+        : Boolean(spec?.isCeilingMounted || node.mountStyle === 'ceiling-mount')
+
     out.push({
       node,
       levelId: resolveNodeLevelId(nodes, node),
@@ -158,9 +168,10 @@ function extractAuditedItems(nodes: Readonly<Record<string, SceneNodeLike>>): Au
       wattageW: unitW * qty,
       isFloorCovering: Boolean(spec?.isFloorCovering),
       isDeskTopItem: Boolean(spec?.isDeskTopItem || node.mountStyle === 'desk'),
-      isWallMounted: Boolean(spec?.isWallMounted || node.mountStyle === 'wall-mount'),
-      isCeilingMounted: Boolean(spec?.isCeilingMounted || node.mountStyle === 'ceiling-mount'),
+      isWallMounted,
+      isCeilingMounted,
       isHardwiredLight: Boolean(spec?.isHardwiredLight),
+      indoorOnly: Boolean(spec?.indoorOnly),
       outdoorOnly: Boolean(spec?.outdoorOnly),
       minFoundationClearanceM: spec?.minFoundationClearanceM ?? 0,
       prism,
@@ -204,6 +215,90 @@ export function auditSceneFurnishings(
           roomName: a.roomName,
           message: `"${a.label}" overlaps "${b.label}" in 3D space.`,
           recommendation: 'Separate footprints by at least 0.05m (or 0.76m for an active walkway).',
+        })
+      }
+    }
+  }
+
+  // 1b. FRN-CLR-01 (wall-mounted pass): Catch overlapping wall-mounted items (e.g. HVAC grate inside OLED TV or framed art)
+  const wallMountedItems = items.filter(
+    (it) => it.isWallMounted && it.kind !== 'curtain-drape' && it.node.type !== 'furnishings:plant',
+  )
+  for (let i = 0; i < wallMountedItems.length; i++) {
+    for (let j = i + 1; j < wallMountedItems.length; j++) {
+      const a = wallMountedItems[i]!
+      const b = wallMountedItems[j]!
+      if (!sameLevel(a.levelId, b.levelId)) continue
+      if (orientedPrismsIntersect(a.prism, b.prism, 0.02, 0.02)) {
+        findings.push({
+          code: 'FRN-CLR-01',
+          severity: 'error',
+          category: 'clearance',
+          nodeId: a.node.id,
+          relatedNodeId: b.node.id,
+          roomName: a.roomName,
+          message: `Wall-mounted "${a.label}" overlaps "${b.label}" on the same wall plane.`,
+          recommendation: 'Relocate wall-mounted displays, art, sconces, and HVAC registers so they do not intersect.',
+        })
+      }
+    }
+  }
+
+  // 1c. FRN-CLR-04: Floor HVAC supply register airflow obstruction check (covered by furniture or rug)
+  const floorHvacGrates = items.filter((it) => it.kind === 'vent-grate-floor-brass')
+  const floorRegisterBlockers = items.filter(
+    (it) =>
+      it.kind !== 'vent-grate-floor-brass' &&
+      !it.isWallMounted &&
+      !it.isCeilingMounted &&
+      !it.isDeskTopItem &&
+      (it.kind === 'area-rug-rect' || it.kind === 'area-rug-round' || !it.isFloorCovering),
+  )
+  for (const grate of floorHvacGrates) {
+    const airflowPrism = createFurnishingPrismY({
+      centerX: grate.x,
+      centerZ: grate.z,
+      yawRad: grate.yaw,
+      widthM: grate.widthM,
+      depthM: grate.depthM,
+      yMin: grate.y,
+      yMax: grate.y + Math.max(grate.heightM, 0.5),
+    })
+    for (const blocker of floorRegisterBlockers) {
+      if (!sameLevel(grate.levelId, blocker.levelId)) continue
+      if (orientedPrismsIntersect(airflowPrism, blocker.prism, 0.02, 0)) {
+        findings.push({
+          code: 'FRN-CLR-04',
+          severity: 'warning',
+          category: 'clearance',
+          nodeId: grate.node.id,
+          relatedNodeId: blocker.node.id,
+          roomName: grate.roomName,
+          message: `Floor HVAC register "${grate.label}" is obstructed by "${blocker.label}".`,
+          recommendation: 'Keep at least 0.15m clearance around floor supply registers so conditioned airflow is not blocked.',
+        })
+        break
+      }
+    }
+  }
+
+  // 1d. FRN-CLR-05: Indoor-only items (e.g. HVAC registers/grilles) placed in outdoor zones
+  if (anatomy.rooms.length > 0) {
+    for (const it of items) {
+      if (!it.indoorOnly || it.node.type === 'furnishings:plant') continue
+      const levelRooms = it.levelId
+        ? anatomy.rooms.filter((r) => !r.levelId || r.levelId === it.levelId)
+        : anatomy.rooms
+      const insideRoom = findContainingRoom(it.x, it.z, levelRooms)
+      if (insideRoom?.isOutdoor) {
+        findings.push({
+          code: 'FRN-CLR-05',
+          severity: 'warning',
+          category: 'clearance',
+          nodeId: it.node.id,
+          roomName: insideRoom.name,
+          message: `Indoor-only item "${it.label}" is placed in outdoor zone "${insideRoom.name}".`,
+          recommendation: 'Relocate indoor-only items and HVAC registers inside conditioned interior spaces.',
         })
       }
     }
@@ -493,12 +588,13 @@ export function auditSceneFurnishings(
     }
   }
 
-  // 9. FRN-BOT-03: Tree trunk & canopy crowding check
+  // 9. FRN-BOT-03: Tree trunk & canopy crowding check (same level only)
   const trees = plantItems.filter((p) => p.kind.startsWith('tree-'))
   for (let i = 0; i < trees.length; i++) {
     for (let j = i + 1; j < trees.length; j++) {
       const a = trees[i]!
       const b = trees[j]!
+      if (!sameLevel(a.levelId, b.levelId)) continue
       const dist = Math.hypot(a.x - b.x, a.z - b.z)
       const minSpacing = (a.widthM + b.widthM) * 0.35
       if (dist < minSpacing) {

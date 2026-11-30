@@ -41,7 +41,7 @@ export const DOMAIN_LABELS: Readonly<Record<FurnishingDomain, string>> = {
   'tables-desks': 'Tables & Desks',
   'beds-storage': 'Beds & Freestanding Storage',
   'electronics-av': 'TVs, Audio & Computers',
-  'soft-goods-decor': 'Rugs, Lamps & Decor',
+  'soft-goods-decor': 'Rugs, Lights, Grates & Decor',
   'outdoor-patio': 'Outdoor & Patio',
   'trees-plants': 'Trees, Bushes & Plants',
 }

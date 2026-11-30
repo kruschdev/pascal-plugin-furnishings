@@ -6,7 +6,7 @@
  * 5 Audio-Locked Chapters (720p HD H.264 + EBU R128 AAC):
  *   1. Real-World Cabinetry SKUs (Hampton Bay 84" Pantry, American Woodmark Sink Base, KraftMaid 3-Drawer & 72" Midnight Navy Island)
  *   2. Real-World Architectural Lighting SKUs (Kichler 5-Light Linear Island Chandelier & Commercial Electric 5CCT Under-Cabinet LED)
- *   3. Non-Cabinetry Furnishings, TVs & Workstations (83 procedural MIT CAD items w/ optional customSku/customGlbUrl linking)
+ *   3. Non-Cabinetry Furnishings, TVs & Workstations (86 procedural MIT CAD items w/ optional customSku/customGlbUrl linking)
  *   4. Procedural Trees, Bushes & Houseplants (Japanese Red Maple, Red Oak, Flowering Hydrangeas & Boxwoods around Craftsman porch)
  *   5. Live Electrical Interop (Behind-TV Recessed Outlet, Wired Kichler Chandelier, 3-Way/Single-Pole Switches, NEC PASS) & Real-SKU BOM
  */
@@ -439,7 +439,7 @@ try {
         setVal(zeroInputs[0], px)
         setVal(zeroInputs[1], pz)
         setVal(inputs.find((i) => i.placeholder.includes('Room / Zone')), room)
-        setVal(inputs.find((i) => i.placeholder.toLowerCase().includes('search 83')), query)
+        setVal(inputs.find((i) => /search\s+\d+\s+furnishings/i.test(i.placeholder)), query)
         const yawSel = Array.from(document.querySelectorAll<HTMLSelectElement>('select')).find((s) =>
           Array.from(s.options).some((o) => o.textContent?.includes('90°')),
         )

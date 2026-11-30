@@ -14,7 +14,7 @@ src/
 │   └── index.ts
 ├── cad/                  # Layer 2: Procedural Three.js CAD engine (zero React, @pascal-app/*)
 │   ├── materials.ts      # Fresh-per-build PBR material pool + procedural DataTextures
-│   ├── furniture-geometry.ts   # 54 furniture, lighting, decor & outdoor patio procedural builders
+│   ├── furniture-geometry.ts   # 57 furniture, lighting, HVAC grates, decor & outdoor patio procedural builders
 │   ├── electronics-geometry.ts # 14 TV, speaker, projector, AV rack & desktop/laptop PC builders
 │   ├── plants-geometry.ts      # 15 seeded organic tree, bush, hedge, grass & houseplant builders
 │   ├── catalog.ts        # 86-model FURNISHINGS_CAD_CATALOG + unified dispatcher

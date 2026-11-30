@@ -1,4 +1,4 @@
-# 83-Model Procedural MIT 3D CAD Catalog (`@kruschdev/pascal-plugin-furnishings`)
+# 86-Model Procedural MIT 3D CAD Catalog (`@kruschdev/pascal-plugin-furnishings`)
 
 Generated via `bun run export:cad` from `src/cad/` into `assets/cad/*.glb` (0 NaN vertices, grounded at `y = 0`, fresh per-build PBR materials, strict non-cabinetry scope) and visually verified via `bun run render:cad-thumbs` (`assets/cad-furnishings-catalog.png`).
 
@@ -44,7 +44,7 @@ Generated via `bun run export:cad` from `src/cad/` into `assets/cad/*.glb` (0 Na
 | `bed-twin` | Twin Platform Bed | 1.06×2×1.02 | 12 52 00 | $890 | 0W | 22.4 KB |
 | `bunk-bed` | Twin-Over-Twin Bunk Bed | 1.08×2.04×1.72 | 12 52 00 | $1290 | 0W | 28.7 KB |
 | `dresser-6drawer` | 6-Drawer Wide Dresser | 1.52×0.48×0.84 | 12 52 00 | $920 | 0W | 25.8 KB |
-| `bookshelf-tall` | Tall 5-Tier Open Bookshelf | 0.94×0.34×1.92 | 12 52 00 | $480 | 0W | 54.7 KB |
+| `bookshelf-tall` | Tall 5-Tier Open Bookshelf | 0.94×0.34×1.92 | 12 52 00 | $480 | 0W | 52.5 KB |
 | `media-console` | Low Slatted Media Console | 1.92×0.46×0.56 | 12 52 00 | $860 | 0W | 29.6 KB |
 | `credenza-sideboard` | Dining Credenza / Sideboard | 1.68×0.45×0.78 | 12 52 00 | $1050 | 0W | 29.4 KB |
 | `wardrobe-armoire` | Freestanding Wardrobe Armoire | 1.04×0.58×1.98 | 12 52 00 | $1180 | 0W | 14.8 KB |
@@ -68,7 +68,7 @@ Generated via `bun run export:cad` from `src/cad/` into `assets/cad/*.glb` (0 Na
 | `desktop-pc-ultrawide` | 49" Curved Ultrawide Workstation | 1.24×0.54×0.52 | 27 41 00 | $2690 | 460W | 24.3 KB |
 | `laptop-dock-setup` | Laptop + 32" External Display Dock | 1.12×0.52×0.5 | 27 41 00 | $1680 | 140W | 19.3 KB |
 
-## Rugs, Lamps & Decor (16 models)
+## Rugs, Lights, Grates & Decor (19 models)
 
 | Kind ID | Label | Dimensions (W×D×H m) | CSI | Est. USD | Wattage | GLB Size |
 |---|---|---|---|---|---|---|
@@ -88,6 +88,9 @@ Generated via `bun run export:cad` from `src/cad/` into `assets/cad/*.glb` (0 Na
 | `light-track-spotlight` | 4-Head Linear LED Track Spotlight | 1.18×0.16×0.18 | 26 51 00 | $195 | 36W | 33.9 KB |
 | `light-ceiling-fan-modern` | 52" Modern 3-Blade Ceiling Fan w/ LED | 1.32×1.32×0.36 | 26 51 00 | $380 | 55W | 24.6 KB |
 | `light-exterior-sconce` | Weatherproof Outdoor Architectural Wall Lantern | 0.16×0.18×0.38 | 26 56 00 | $155 | 16W | 7.7 KB |
+| `vent-grate-floor-brass` | 4"x10" Architectural Floor Supply Register Grate | 0.28×0.14×0.025 | 23 37 13 | $58 | 0W | 21.7 KB |
+| `vent-grate-wall-linear` | 12"x6" Architectural Linear Wall Supply Register Grate | 0.32×0.04×0.16 | 23 37 13 | $74 | 0W | 18.1 KB |
+| `vent-grille-return-flush` | 20"x20" Flush Architectural Return Air Grille | 0.54×0.54×0.03 | 23 37 13 | $112 | 0W | 23.4 KB |
 
 ## Outdoor & Patio (6 models)
 

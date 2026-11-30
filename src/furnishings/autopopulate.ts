@@ -127,34 +127,61 @@ export function planFurnishingsAutoPopulate(
   let outdoorPlants = 0
   let roomsStaged = 0
 
-  // 1. Assembly node (whole-building FF&E & Landscape staging configuration)
-  create.push({
-    parentId: targetLevelId,
-    node: {
-      object: 'node',
-      id: nextId('frnasm'),
-      type: 'furnishings:assembly',
-      name: `FF&E & Landscape Package (${palette.label})`,
+  const deletedSet = new Set(deleteIds)
+
+  // Resolve the lowest/ground level so exterior in-ground landscaping never floats on upper floors
+  const allLevels = Object.values(nodes).filter((n) => n.type === 'level')
+  const groundLevelId =
+    allLevels.length > 0
+      ? allLevels
+          .slice()
+          .sort((a, b) => {
+            const la = typeof a.level === 'number' && Number.isFinite(a.level) ? a.level : 0
+            const lb = typeof b.level === 'number' && Number.isFinite(b.level) ? b.level : 0
+            if (la !== lb) return la - lb
+            const ea = typeof a.elevation === 'number' && Number.isFinite(a.elevation) ? a.elevation : 0
+            const eb = typeof b.elevation === 'number' && Number.isFinite(b.elevation) ? b.elevation : 0
+            return ea - eb
+          })[0]!.id
+      : targetLevelId
+  const shouldStageExteriorLandscaping =
+    includeExteriorLandscaping && (!options.levelId || options.levelId === groundLevelId)
+  const exteriorLevelId = groundLevelId && nodes[groundLevelId] ? groundLevelId : targetLevelId
+
+  // 1. Assembly node (whole-building FF&E & Landscape staging configuration — avoid duplicates when clearExisting=false)
+  const hasSurvivingAssembly = Object.values(nodes).some(
+    (n) => n.type === 'furnishings:assembly' && !deletedSet.has(n.id),
+  )
+  if (!hasSurvivingAssembly) {
+    create.push({
       parentId: targetLevelId,
-      visible: true,
-      metadata: {},
-      position: [0, 0, 0],
-      rotation: 0,
-      stylePreset,
-      budgetTier,
-      season,
-      includeExteriorLandscaping,
-      includeElectronics,
-      includeHouseplants,
-      includeRugsAndDecor,
-      hardinessZone: '7b',
-    },
-  })
+      node: {
+        object: 'node',
+        id: nextId('frnasm'),
+        type: 'furnishings:assembly',
+        name: `FF&E & Landscape Package (${palette.label})`,
+        parentId: targetLevelId,
+        visible: true,
+        metadata: {},
+        position: [0, 0, 0],
+        rotation: 0,
+        stylePreset,
+        budgetTier,
+        season,
+        includeExteriorLandscaping,
+        includeElectronics,
+        includeHouseplants,
+        includeRugsAndDecor,
+        hardinessZone: '7b',
+      },
+    })
+  }
 
   // Track placed exact 3D oriented prisms to guarantee zero collisions.
-  // When `clearExisting` is false, seed surviving furnishings so new items never overlap them.
+  // When `clearExisting` is false, seed surviving furnishings (including floor HVAC registers & wall-mounted items)
+  // so new items never overlap existing floor or wall placements.
   const placedPrisms: Array<{ levelId: string; prism: OrientedPrismY }> = []
-  const deletedSet = new Set(deleteIds)
+  const placedWallPrisms: Array<{ levelId: string; prism: OrientedPrismY }> = []
   for (const n of Object.values(nodes)) {
     if (deletedSet.has(n.id) || n.visible === false) continue
     if (n.type !== 'furnishings:item' && n.type !== 'furnishings:electronics' && n.type !== 'furnishings:plant') {
@@ -162,18 +189,39 @@ export function planFurnishingsAutoPopulate(
     }
     const kind = String(n.itemKind ?? n.plantKind ?? '')
     const spec = getFurnishingSpec(kind)
-    if (spec?.isFloorCovering || spec?.isDeskTopItem || spec?.isWallMounted || spec?.isCeilingMounted) continue
+    const isFloorHvacGrate = kind === 'vent-grate-floor-brass'
     const pos = Array.isArray(n.position) ? n.position : [0, 0, 0]
     const nx = typeof pos[0] === 'number' && Number.isFinite(pos[0]) ? pos[0] : 0
     const ny = typeof pos[1] === 'number' && Number.isFinite(pos[1]) ? pos[1] : (spec?.defaultElevationM ?? 0)
     const nz = typeof pos[2] === 'number' && Number.isFinite(pos[2]) ? pos[2] : 0
-    if (n.type === 'furnishings:electronics') {
+    const isWallItem =
+      kind === 'vent-grille-return-flush'
+        ? ny < 2.1
+        : Boolean(spec?.isWallMounted || n.mountStyle === 'wall-mount')
+    if (
+      (spec?.isFloorCovering && !isFloorHvacGrate) ||
+      spec?.isDeskTopItem ||
+      (!isWallItem && spec?.isCeilingMounted)
+    ) {
+      continue
+    }
+    if (n.type === 'furnishings:electronics' && !isWallItem) {
       const ms = String(n.mountStyle ?? spec?.defaultMountStyle ?? 'stand')
       if (!(ny === 0 && (ms === 'floor' || ms === 'stand'))) continue
     }
     let nw = typeof n.widthM === 'number' && Number.isFinite(n.widthM) ? n.widthM : (spec?.widthM ?? 0.8)
     let nd = typeof n.depthM === 'number' && Number.isFinite(n.depthM) ? n.depthM : (spec?.depthM ?? 0.8)
     let nh = typeof n.heightM === 'number' && Number.isFinite(n.heightM) ? n.heightM : (spec?.heightM ?? 0.8)
+    if (n.type === 'furnishings:electronics' && typeof n.screenDiagonalIn === 'number') {
+      const derived = deriveDisplayDimensionsM(kind, n.screenDiagonalIn)
+      if (derived) {
+        nw = derived.widthM
+        nh = derived.heightM
+      }
+    }
+    if (isFloorHvacGrate) {
+      nh = Math.max(nh, 0.5)
+    }
     if (n.type === 'furnishings:plant') {
       const matKey = String(n.maturity ?? 'mature') as PlantMaturity
       const scale = PLANT_MATURITY_SCALE[matKey] ?? 1.0
@@ -184,18 +232,20 @@ export function planFurnishingsAutoPopulate(
       nh = nh * scale
     }
     const lv = resolveNodeLevelId(nodes, n) ?? targetLevelId
-    placedPrisms.push({
-      levelId: lv,
-      prism: createFurnishingPrismY({
-        centerX: nx,
-        centerZ: nz,
-        yawRad: extractNodeYawRad(n.rotation),
-        widthM: nw,
-        depthM: nd,
-        yMin: ny,
-        yMax: ny + nh,
-      }),
+    const seededPrism = createFurnishingPrismY({
+      centerX: nx,
+      centerZ: nz,
+      yawRad: extractNodeYawRad(n.rotation),
+      widthM: nw,
+      depthM: nd,
+      yMin: ny,
+      yMax: ny + nh,
     })
+    if (isWallItem) {
+      if (kind !== 'curtain-drape') placedWallPrisms.push({ levelId: lv, prism: seededPrism })
+    } else {
+      placedPrisms.push({ levelId: lv, prism: seededPrism })
+    }
   }
 
   const isDoorBlockedPoint = (levelId: string, x: number, z: number, padM = 0.65): boolean => {
@@ -288,6 +338,12 @@ export function planFurnishingsAutoPopulate(
           if (orientedPrismsIntersect(placed.prism, candidatePrism)) return false
         }
         placedPrisms.push({ levelId: params.levelId, prism: candidatePrism })
+      } else if (spec.isWallMounted && spec.kind !== 'curtain-drape' && !params.ignoreCollision) {
+        for (const placed of placedWallPrisms) {
+          if (placed.levelId !== params.levelId) continue
+          if (orientedPrismsIntersect(placed.prism, candidatePrism)) return false
+        }
+        placedWallPrisms.push({ levelId: params.levelId, prism: candidatePrism })
       }
     }
     furnitureItems += 1
@@ -365,6 +421,12 @@ export function planFurnishingsAutoPopulate(
           if (orientedPrismsIntersect(placed.prism, candidatePrism)) return false
         }
         placedPrisms.push({ levelId: params.levelId, prism: candidatePrism })
+      } else if (isWallMount) {
+        for (const placed of placedWallPrisms) {
+          if (placed.levelId !== params.levelId) continue
+          if (orientedPrismsIntersect(placed.prism, candidatePrism)) return false
+        }
+        placedWallPrisms.push({ levelId: params.levelId, prism: candidatePrism })
       }
     }
     electronicsItems += 1
@@ -984,8 +1046,8 @@ export function planFurnishingsAutoPopulate(
     if (create.length > beforeRoomCount) roomsStaged += 1
   }
 
-  // 2. Exterior Site Landscaping (Foundation Bushes, Privacy Hedges, Ornamental & Shade Trees)
-  if (includeExteriorLandscaping && anatomy.footprintBounds) {
+  // 2. Exterior Site Landscaping (Foundation Bushes, Privacy Hedges, Ornamental & Shade Trees — ground level only)
+  if (shouldStageExteriorLandscaping && anatomy.footprintBounds) {
     const b = anatomy.footprintBounds
     const spanX = Math.max(4, b.maxX - b.minX)
     const spanZ = Math.max(4, b.maxZ - b.minZ)
@@ -997,10 +1059,10 @@ export function planFurnishingsAutoPopulate(
     for (let i = 0; i < bushCount; i++) {
       const bx = b.minX + 0.9 + ((spanX - 1.8) * i) / Math.max(1, bushCount - 1)
       const bz = b.maxZ + 1.05
-      if (isDoorBlockedPoint(targetLevelId, bx, bz, 1.35)) continue
+      if (isDoorBlockedPoint(exteriorLevelId, bx, bz, 1.35)) continue
       if (findContainingRoom(bx, bz, anatomy.rooms)) continue
       addPlant({
-        levelId: targetLevelId,
+        levelId: exteriorLevelId,
         kind: i % 2 === 0 ? 'bush-boxwood-round' : 'bush-flowering-hydrangea',
         x: bx,
         z: bz,
@@ -1018,7 +1080,7 @@ export function planFurnishingsAutoPopulate(
       const hz = b.minZ - 2.5
       if (findContainingRoom(hx, hz, anatomy.rooms)) continue
       addPlant({
-        levelId: targetLevelId,
+        levelId: exteriorLevelId,
         kind: 'bush-hedge-row',
         x: hx,
         z: hz,
@@ -1045,7 +1107,7 @@ export function planFurnishingsAutoPopulate(
       const dist = anatomy.walls.length > 0 ? minDistanceToExteriorWallM(tc.x, tc.z, anatomy.walls) : minClear + 1
       if (dist >= minClear - 0.05) {
         addPlant({
-          levelId: targetLevelId,
+          levelId: exteriorLevelId,
           kind: tc.kind,
           x: tc.x,
           z: tc.z,
@@ -1062,7 +1124,7 @@ export function planFurnishingsAutoPopulate(
     const grassZ = centerZ
     if (spanZ >= 4 && !findContainingRoom(grassX, grassZ, anatomy.rooms)) {
       addPlant({
-        levelId: targetLevelId,
+        levelId: exteriorLevelId,
         kind: 'plant-ornamental-grass',
         x: grassX,
         z: grassZ,

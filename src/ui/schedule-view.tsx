@@ -6,7 +6,7 @@
  * 2. Electronics & Electrical Load Handoff
  * 3. Landscape & Botanicals
  * 4. Ergonomics & Clearance Audit
- * 5. CSI Div 12 / 27 / 32 Priced BOM & CSV Export
+ * 5. CSI Div 12 / 23 / 26 / 27 / 32 Priced BOM & CSV Export
  */
 
 import { useScene } from '@pascal-app/editor'

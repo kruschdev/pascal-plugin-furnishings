@@ -3,8 +3,8 @@
 ## 1. Purpose & Strict Scope Boundary
 `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`) is a standalone MIT-licensed Pascal Editor Plugin API v1 package providing full interior FF&E staging, consumer electronics / home theater / workstation AV, soft goods & decor, outdoor/patio living, and procedural indoor/outdoor botanicals & landscaping (trees, bushes, hedges, shrubs, ornamental grasses, palms, and potted houseplants).
 
-- **In Scope**: Freestanding seating, tables & desks, beds & freestanding storage (dressers, bookshelves, media consoles, credenzas, armoires), TVs, projectors, speakers, subwoofers, AV racks, turntables, desktop/laptop workstations, area rugs, lamps, framed art, mirrors, drapes, patio furniture, fire pits, umbrellas, trees, bushes, hedges, flowering shrubs, grasses, potted houseplants, and raised planters.
-- **Explicitly Out of Scope**: Built-in kitchen & bathroom cabinetry, millwork vanities, countertops (`@kruschdev/pascal-plugin-surfaces`), structural framing (`@kruschdev/pascal-plugin-structural`), plumbing (`@kruschdev/pascal-plugin-plumbing`), HVAC (`@kruschdev/pascal-plugin-hvac`), and hardwired electrical infrastructure (`@kruschdev/pascal-plugin-electrical`).
+- **In Scope**: Freestanding seating, tables & desks, beds & freestanding storage (dressers, bookshelves, media consoles, credenzas, armoires), TVs, projectors, speakers, subwoofers, AV racks, turntables, desktop/laptop workstations, area rugs, lamps, architectural finish luminaires (chandeliers, pendants, sconces, recessed cans, ceiling fans), decorative HVAC register grates & return grilles (`vent-grate-*`, `vent-grille-*`), framed art, mirrors, drapes, patio furniture, fire pits, umbrellas, trees, bushes, hedges, flowering shrubs, grasses, potted houseplants, and raised planters.
+- **Explicitly Out of Scope**: Built-in kitchen & bathroom cabinetry, millwork vanities, countertops (`@kruschdev/pascal-plugin-surfaces`), structural framing (`@kruschdev/pascal-plugin-structural`), plumbing piping & fixtures (`@kruschdev/pascal-plugin-plumbing`), concealed HVAC distribution & air handlers (`@kruschdev/pascal-plugin-hvac`), and hardwired electrical panels/branch wiring (`@kruschdev/pascal-plugin-electrical`).
 
 ## 2. Architecture & Subpath Contracts
 | Subpath | Module | Purity Gate |
@@ -18,7 +18,7 @@
 
 ## 3. Canonical Pascal Scene Nodes (`schemaVersion: 1`)
 1. `furnishings:assembly` (`frnasm_*`): Whole-building style preset, budget tier, botanical season, and feature toggles.
-2. `furnishings:item` (`frnitm_*`): 54 furniture, lighting, decor, and outdoor patio kinds with wood/fabric/metal finishes, dimensions, pricing, and optional `customGlbUrl`.
+2. `furnishings:item` (`frnitm_*`): 57 furniture, architectural lighting, decorative HVAC grate/grille, decor, and outdoor patio kinds with wood/fabric/metal finishes, dimensions, pricing, and optional `customGlbUrl`.
 3. `furnishings:electronics` (`frnav_*`): 14 TV, projector, audio speaker, subwoofer, AV rack, turntable, and computer workstation kinds with screen diagonal, mount style, channel role, display state, and wattage (`wattageW`).
 4. `furnishings:plant` (`frnplt_*`): 15 tree, bush, hedge, shrub, grass, and houseplant kinds with species, maturity (`sapling`..`specimen`), season (`spring`..`winter`), placement, pot style, canopy radius, and deterministic `seed`.
 

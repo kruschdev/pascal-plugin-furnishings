@@ -1,6 +1,6 @@
 /**
  * FF&E Room Staging Schedule, Electronics Electrical-Load Handoff, Botanical Schedule &
- * CSI Division 12 / 27 / 32 Priced BOM + Formula-Safe CSV Exports (`src/furnishings/schedule.ts`).
+ * CSI Division 12 / 23 / 26 / 27 / 32 Priced BOM + Formula-Safe CSV Exports (`src/furnishings/schedule.ts`).
  *
  * Pure framework-free TypeScript: zero `three`, `react`, `@pascal-app/*`, or `next` imports.
  */
@@ -148,6 +148,7 @@ export function buildFurnishingsSchedule(
   let totalUnits = 0
   let botanicalCount = 0
   let electronicsCount = 0
+  const plugInWattageByNode = new Map<string, number>()
 
   for (const node of Object.values(nodes)) {
     if (node.visible === false) continue
@@ -170,6 +171,8 @@ export function buildFurnishingsSchedule(
     const unitPriceUsd = round2(overridePrice !== null ? overridePrice : basePrice * tierMult)
     const extendedPriceUsd = round2(unitPriceUsd * qty)
     const wattageW = round2(Math.max(0, safeNum(node.wattageW, spec?.wattageW ?? 0)) * qty)
+    const plugInWattageW = spec?.isHardwiredLight ? 0 : wattageW
+    plugInWattageByNode.set(node.id, plugInWattageW)
     const roomName = String(node.roomName ?? node.zoneName ?? 'Unassigned')
 
     let wM = Math.max(0.01, safeNum(node.widthM, spec?.widthM ?? 0.8))
@@ -206,7 +209,17 @@ export function buildFurnishingsSchedule(
       const diag = typeof node.screenDiagonalIn === 'number' ? `${node.screenDiagonalIn}" · ` : ''
       finishSummary = `${diag}${String(node.mountStyle ?? 'stand')} · ${String(node.finish ?? 'matte-black')}`
     } else {
-      finishSummary = `${String(node.woodFinish ?? 'natural-oak')} / ${String(node.fabricFinish ?? 'warm-linen')}`
+      const isHvacGrate = kind.startsWith('vent-') || Boolean(spec?.swapGroup?.startsWith('hvac-'))
+      if (isHvacGrate || spec?.isHardwiredLight) {
+        const defaultMetal = kind === 'vent-grate-floor-brass' ? 'brushed-brass' : 'matte-black'
+        const metal = String(node.metalFinish ?? defaultMetal)
+        finishSummary =
+          kind === 'light-ceiling-fan-modern'
+            ? `${String(node.woodFinish ?? 'natural-oak')} / ${metal}`
+            : metal
+      } else {
+        finishSummary = `${String(node.woodFinish ?? 'natural-oak')} / ${String(node.fabricFinish ?? 'warm-linen')}`
+      }
     }
 
     totalUnits += qty
@@ -240,13 +253,18 @@ export function buildFurnishingsSchedule(
 
   rows.sort((a, b) => a.roomName.localeCompare(b.roomName) || a.domain.localeCompare(b.domain) || a.label.localeCompare(b.label))
 
-  const roomMap = new Map<string, { itemCount: number; watts: number; subtotal: number; elecDevices: number }>()
+  const roomMap = new Map<
+    string,
+    { itemCount: number; watts: number; plugInWatts: number; subtotal: number; plugInDevices: number }
+  >()
   for (const r of rows) {
-    const cur = roomMap.get(r.roomName) ?? { itemCount: 0, watts: 0, subtotal: 0, elecDevices: 0 }
+    const cur = roomMap.get(r.roomName) ?? { itemCount: 0, watts: 0, plugInWatts: 0, subtotal: 0, plugInDevices: 0 }
+    const plugInW = plugInWattageByNode.get(r.nodeId) ?? r.wattageW
     cur.itemCount += r.quantity
     cur.watts += r.wattageW
+    cur.plugInWatts += plugInW
     cur.subtotal += r.extendedPriceUsd
-    if (r.wattageW > 0) cur.elecDevices += r.quantity
+    if (plugInW > 0) cur.plugInDevices += r.quantity
     roomMap.set(r.roomName, cur)
   }
 
@@ -260,19 +278,21 @@ export function buildFurnishingsSchedule(
     }))
     .sort((a, b) => a.roomName.localeCompare(b.roomName))
 
-  const totalPlugInWattageW = round2(rows.reduce((s, r) => s + r.wattageW, 0))
+  const totalPlugInWattageW = round2(
+    rows.reduce((s, r) => s + (plugInWattageByNode.get(r.nodeId) ?? r.wattageW), 0),
+  )
   const estimatedAmps120V = round2(totalPlugInWattageW / 120)
   const electricalDemand: ElectricalDemandCoordination = {
     totalPlugInWattageW,
     estimatedAmps120V,
     recommended15ACircuits: totalPlugInWattageW > 0 ? Math.max(1, Math.ceil(totalPlugInWattageW / 1440)) : 0,
     byRoom: [...roomMap.entries()]
-      .filter(([, agg]) => agg.watts > 0)
+      .filter(([, agg]) => agg.plugInWatts > 0)
       .map(([roomName, agg]) => ({
         roomName,
-        wattageW: round2(agg.watts),
-        amps120V: round2(agg.watts / 120),
-        deviceCount: agg.elecDevices,
+        wattageW: round2(agg.plugInWatts),
+        amps120V: round2(agg.plugInWatts / 120),
+        deviceCount: agg.plugInDevices,
       }))
       .sort((a, b) => b.wattageW - a.wattageW),
   }

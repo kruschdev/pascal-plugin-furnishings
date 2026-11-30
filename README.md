@@ -45,7 +45,7 @@ I built `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`
   - `FRN-AV-01` / `FRN-AV-02`: TV viewing distance (THX/SMPTE FOV), eye-level mounting height, and L/R stereo speaker symmetry checks.
   - `FRN-ELC-01` / `FRN-ELC-02`: Room plug-in AV/workstation load aggregation (`> 1440W` 80% 15A branch circuit warning) and receptacle proximity check against `krusch:electrical`.
   - `FRN-BOT-01` / `FRN-BOT-02` / `FRN-BOT-03`: Exterior tree-to-foundation root clearance, outdoor-tree-indoors detection, and tree canopy crowding.
-- **5-Tab FF&E & Landscape Schedule + CSI Div 12 / 27 / 32 Priced BOM (`FurnishingsScheduleView`)**: Room staging breakdown, electrical load handoff table for `krusch:electrical`, botanical species schedule, interactive audit diagnostics, and formula-safe CSV exports (`csvCell`).
+- **5-Tab FF&E & Landscape Schedule + CSI Div 12 / 23 / 26 / 27 / 32 Priced BOM (`FurnishingsScheduleView`)**: Room staging breakdown, electrical load handoff table for `krusch:electrical`, botanical species schedule, interactive audit diagnostics, and formula-safe CSV exports (`csvCell`).
 
 ## Subpath Exports & Entry Boundary Purity
 
@@ -62,7 +62,7 @@ I built `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`
 
 ```bash
 bun install
-bun run check        # tsc --noEmit + 30 bun tests + 5/5 entry boundary gates + production dist/ build
+bun run check        # tsc --noEmit + bun test suite + 5/5 entry boundary gates + production dist/ build
 bun run export:cad   # Export all 86 clean-room binary .glb models into assets/cad/
 ```
 

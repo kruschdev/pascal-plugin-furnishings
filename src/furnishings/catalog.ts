@@ -2,7 +2,7 @@
  * 86-Item Parametric Furnishings, Lighting, Architectural Grates, Electronics/AV & Botanical Catalog (`src/furnishings/catalog.ts`).
  *
  * Strict Non-Cabinetry Invariant: covers Seating (12), Tables & Desks (11),
- * Beds & Freestanding Storage (9), TVs/Audio/Computers (14), Rugs/Architectural Lights/Decor (16),
+ * Beds & Freestanding Storage (9), TVs/Audio/Computers (14), Rugs/Architectural Lights/HVAC Grates/Decor (19),
  * Outdoor/Patio Living (6), and Trees/Bushes/Houseplants (15). Zero built-in kitchen/bath cabinetry.
  *
  * Pure framework-free TypeScript: zero `three`, `react`, `@pascal-app/*`, or `next` imports.
@@ -1218,7 +1218,7 @@ export const FURNISHINGS_CATALOG: readonly FurnishingCatalogItem[] = [
     kind: 'vent-grate-floor-brass',
     nodeType: 'furnishings:item',
     domain: 'soft-goods-decor',
-    swapGroup: 'hvac-grate',
+    swapGroup: 'hvac-floor-register',
     label: '4"x10" Architectural Floor Supply Register Grate',
     description: 'Flush architectural floor supply register grate with beveled frame and louvered core; auto-ducts in krusch:hvac.',
     csiDivision: '23 37 13',
@@ -1236,7 +1236,7 @@ export const FURNISHINGS_CATALOG: readonly FurnishingCatalogItem[] = [
     kind: 'vent-grate-wall-linear',
     nodeType: 'furnishings:item',
     domain: 'soft-goods-decor',
-    swapGroup: 'hvac-grate',
+    swapGroup: 'hvac-wall-register',
     label: '12"x6" Architectural Linear Wall Supply Register Grate',
     description: 'Slim architectural linear-bar wall supply register grate for modern interiors; auto-ducts in krusch:hvac.',
     csiDivision: '23 37 13',
@@ -1254,7 +1254,7 @@ export const FURNISHINGS_CATALOG: readonly FurnishingCatalogItem[] = [
     kind: 'vent-grille-return-flush',
     nodeType: 'furnishings:item',
     domain: 'soft-goods-decor',
-    swapGroup: 'hvac-grate',
+    swapGroup: 'hvac-return-grille',
     label: '20"x20" Flush Architectural Return Air Grille',
     description: 'Low-profile architectural louvered ceiling/wall return air filter grille; auto-ducts to return trunk in krusch:hvac.',
     csiDivision: '23 37 13',
@@ -1524,6 +1524,7 @@ export const FURNISHINGS_CATALOG: readonly FurnishingCatalogItem[] = [
     defaultElevationM: 0,
     estUnitPriceUsd: 68,
     wattageW: 0,
+    outdoorOnly: true,
     minFoundationClearanceM: 0.55,
     defaultSpecies: 'Buxus microphylla (Green Velvet Boxwood)',
     defaultPlacement: 'in-ground',
@@ -1589,6 +1590,7 @@ export const FURNISHINGS_CATALOG: readonly FurnishingCatalogItem[] = [
     defaultElevationM: 0,
     estUnitPriceUsd: 48,
     wattageW: 0,
+    outdoorOnly: true,
     minFoundationClearanceM: 0.45,
     defaultSpecies: 'Pennisetum alopecuroides (Fountain Grass)',
     defaultPlacement: 'in-ground',
@@ -1738,6 +1740,7 @@ export function searchFurnishingsCatalog(params: {
       item.description,
       item.domain,
       item.swapGroup,
+      item.csiDivision,
       item.defaultSpecies ?? '',
       ...item.tags,
     ]
@@ -1770,7 +1773,8 @@ export function getSwapCandidates(kind: string, limit = 20): readonly Furnishing
 
 /**
  * URL safety validator for optional `customGlbUrl` overrides.
- * Blocks `javascript:`, `data:`, `file:`, protocol-relative `//`, backslashes, control chars, and `..`.
+ * Blocks `javascript:`, `data:`, `file:`, protocol-relative `//`, backslashes, control chars,
+ * and literal or URL-encoded `..` path traversal.
  */
 export function isSafeAssetBaseUrl(raw: string): boolean {
   const trimmed = raw.trim()
@@ -1779,6 +1783,24 @@ export function isSafeAssetBaseUrl(raw: string): boolean {
   if (trimmed.includes('..')) return false
   if (trimmed.startsWith('//')) return false
   if (/^(javascript|data|vbscript|file):/i.test(trimmed)) return false
+  let decoded = trimmed
+  for (let i = 0; i < 2; i++) {
+    try {
+      const next = decodeURIComponent(decoded)
+      if (next === decoded) break
+      decoded = next
+    } catch {
+      return false
+    }
+    if (
+      /[\x00-\x1f\x7f\\]/.test(decoded) ||
+      decoded.includes('..') ||
+      decoded.startsWith('//') ||
+      /^(javascript|data|vbscript|file):/i.test(decoded)
+    ) {
+      return false
+    }
+  }
   if (/^https?:\/\/[^/\s]+/i.test(trimmed)) return true
   if (trimmed.startsWith('/')) return true
   return false

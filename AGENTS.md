@@ -5,7 +5,7 @@
 ## Hazards and Non-Negotiable Invariants
 
 1. **Zero Kernel or Sibling Mutations**: Consume `@kruschdev/pascal-mep-kernel` v0.1.0 as-is. Never mutate the kernel or sibling plugins (`structural`, `plumbing`, `hvac`, `electrical`, `surfaces`, `catalog`).
-2. **Strict Non-Cabinetry Scope Boundary**: `krusch:furnishings` owns freestanding furniture, soft goods/rugs/decor, consumer electronics/TVs/speakers/computers, outdoor/patio furnishings, and indoor/outdoor botanicals (trees, bushes, hedges, shrubs, grasses, potted plants). It explicitly excludes built-in kitchen/bath cabinetry, millwork countertops, and built-in MEP equipment so BOMs never overlap with cabinetry or trade plugins.
+2. **Strict Non-Cabinetry Scope Boundary**: `krusch:furnishings` owns freestanding furniture, soft goods/rugs/decor, architectural finish terminals (luminaires & decorative HVAC register grates/return grilles that coordinate with `krusch:electrical` and `krusch:hvac`), consumer electronics/TVs/speakers/computers, outdoor/patio furnishings, and indoor/outdoor botanicals (trees, bushes, hedges, shrubs, grasses, potted plants). It explicitly excludes built-in kitchen/bath cabinetry, millwork countertops, and concealed/built-in MEP distribution or equipment so BOMs never overlap with cabinetry or trade plugins.
 3. **Entry Boundary Gates (`bun run check:render`)**:
    - `./render` (`src/render.ts`) MUST remain 100% free of `@pascal-app/editor` and `next` imports.
    - `./cad` (`src/cad/index.ts`) MUST remain 100% free of React and `@pascal-app/editor` imports.

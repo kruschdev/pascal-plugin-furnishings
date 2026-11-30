@@ -1,8 +1,8 @@
 /**
- * Renders a studio-lit 83-item WebGL contact sheet (`assets/cad-furnishings-catalog.png`),
+ * Renders a studio-lit 86-item WebGL contact sheet (`assets/cad-furnishings-catalog.png`),
  * individual thumbnails (`assets/cad/thumbnails/<id>.png`), and `assets/cad/catalog.json`
  * by loading every exported `.glb` via Three.js `GLTFLoader` in headless Chrome (hardware GL-EGL),
- * proving all 83 GLBs parse and render cleanly in a real browser.
+ * proving all 86 GLBs parse and render cleanly in a real browser.
  */
 
 import fs from 'node:fs'
@@ -102,8 +102,8 @@ const html = `<!doctype html>
 </head>
 <body>
   <header>
-    <h1>@kruschdev/pascal-plugin-furnishings: 83 Clean-Room MIT Furnishings, Lighting, AV &amp; Botanical CAD Models (.glb)</h1>
-    <div class="sub">7 Non-Cabinetry Domains: Seating (12) · Tables &amp; Desks (11) · Beds &amp; Storage (9) · TVs/Audio/PCs (14) · Rugs/Lights/Decor (16) · Outdoor/Patio (6) · Trees, Bushes &amp; Plants (15)</div>
+    <h1>@kruschdev/pascal-plugin-furnishings: ${catalogItems.length} Clean-Room MIT Furnishings, Lighting, Grates, AV &amp; Botanical CAD Models (.glb)</h1>
+    <div class="sub">7 Non-Cabinetry Domains: Seating (12) · Tables &amp; Desks (11) · Beds &amp; Storage (9) · TVs/Audio/PCs (14) · Rugs/Lights/Grates/Decor (19) · Outdoor/Patio (6) · Trees, Bushes &amp; Plants (15)</div>
   </header>
   <div id="grid" class="grid"></div>
   <script type="module">
@@ -162,12 +162,19 @@ const html = `<!doctype html>
       const dist = maxDim * 2.05;
 
       const isRug = item.id.includes('rug');
-      const isFlatWall = item.id === 'tv-oled-wall' || item.id === 'projector-screen' || item.id === 'wall-art-framed';
+      const isCeilingReturn = item.id === 'vent-grille-return-flush';
+      const isFlatWall =
+        item.id === 'tv-oled-wall' ||
+        item.id === 'projector-screen' ||
+        item.id === 'wall-art-framed' ||
+        item.id === 'vent-grate-wall-linear';
       const camPos = isRug
         ? new THREE.Vector3(center.x + dist * 0.45, center.y + dist * 0.98, center.z + dist * 0.55)
-        : isFlatWall
-          ? new THREE.Vector3(center.x + dist * 0.28, center.y + dist * 0.14, center.z + dist * 0.98)
-          : new THREE.Vector3(center.x + dist * 0.58, center.y + dist * 0.4, center.z + dist * 0.88);
+        : isCeilingReturn
+          ? new THREE.Vector3(center.x + dist * 0.48, center.y - dist * 0.72, center.z + dist * 0.62)
+          : isFlatWall
+            ? new THREE.Vector3(center.x + dist * 0.28, center.y + dist * 0.14, center.z + dist * 0.98)
+            : new THREE.Vector3(center.x + dist * 0.58, center.y + dist * 0.4, center.z + dist * 0.88);
 
       camera.position.copy(camPos);
       camera.lookAt(center);
@@ -275,7 +282,7 @@ async function runChrome(angle: string): Promise<{ code: number; stderr: string 
       '--enable-webgl',
       '--ignore-gpu-blocklist',
       '--virtual-time-budget=60000',
-      '--window-size=2560,1240',
+      '--window-size=2560,1440',
       `--screenshot=${outSheet}`,
       `http://127.0.0.1:${server.port}/`,
     ],

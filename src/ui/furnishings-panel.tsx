@@ -2,7 +2,7 @@
 
 /**
  * Left-rail EditorHostPanel for `krusch:furnishings`.
- * Auto-Furnish & Landscape controls, searchable 7-domain 83-item catalog browser,
+ * Auto-Furnish & Landscape controls, searchable 7-domain 86-item catalog browser,
  * precision X/Z/Yaw placement, and live staging + audit summary.
  */
 
@@ -182,6 +182,7 @@ export default function FurnishingsHostPanel() {
     runAsSingleSceneHistoryStep(useScene, () => {
       deleteNodes(ids as AnyNode['id'][])
     })
+    setLastPlacedId(null)
     setStatusMsg(`Removed ${ids.length} furnishings & botanical node(s).`)
   }
 

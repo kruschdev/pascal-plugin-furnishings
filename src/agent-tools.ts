@@ -30,17 +30,17 @@ export const furnishingsAgentTools: PluginAgentTools = {
   apiVersion: 1,
   version: '0.1.0',
   instructions:
-    `FF&E, Consumer Electronics/AV/Workstations, Soft Goods, Outdoor Living, and Procedural Botanicals & Landscape Plants plugin (${FURNISHINGS_CATALOG.length} curated non-cabinetry item kinds across 7 domains: Seating, Tables & Desks, Beds & Freestanding Storage, TVs/Audio/Computers, Rugs/Lamps/Decor, Outdoor/Patio, and Trees/Bushes/Hedges/Houseplants). Coordinates plug-in electrical loads with krusch:electrical and excludes built-in cabinetry.`,
+    `FF&E, Consumer Electronics/AV/Workstations, Architectural Lighting, Decorative HVAC Grates, Soft Goods, Outdoor Living, and Procedural Botanicals & Landscape Plants plugin (${FURNISHINGS_CATALOG.length} curated non-cabinetry item kinds across 7 domains: Seating, Tables & Desks, Beds & Freestanding Storage, TVs/Audio/Computers, Rugs/Lights/Grates/Decor, Outdoor/Patio, and Trees/Bushes/Hedges/Houseplants). Coordinates plug-in electrical loads with krusch:electrical and decorative HVAC grates with krusch:hvac, while excluding built-in cabinetry and concealed MEP distribution.`,
   skills: [
     {
       name: 'furnishings-staging-landscaping',
-      summary: 'Stage rooms with furniture, TVs, speakers, computers, houseplants, and exterior trees/bushes, then audit clearances & export CSI Div 12/27/32 BOM',
+      summary: 'Stage rooms with furniture, TVs, speakers, computers, houseplants, and exterior trees/bushes, then audit clearances & export CSI Div 12/23/26/27/32 BOM',
       body: [
         '1. Run `furnishings_autopopulate` to stage all detected rooms and exterior yard beds with style-coherent furniture, AV/computers, houseplants, and landscape trees/bushes.',
         `2. Search the ${FURNISHINGS_CATALOG.length}-item catalog via \`furnishings_search_catalog\` and place individual items using \`furnishings_place_item\`, \`furnishings_place_electronics\`, or \`furnishings_place_plant\`.`,
         '3. Swap finishes, species, screen sizes, or compatible sibling items live with `furnishings_swap_item`.',
         '4. Run `furnishings_audit_layout` to check overlaps, door egress clearances, TV viewing distance, stereo symmetry, 15A branch circuit loads, and tree-to-foundation clearance.',
-        '5. Run `furnishings_generate_schedule` to produce the room staging schedule, electrical load handoff, botanical schedule, and CSI Div 12/27/32 priced BOM CSV.',
+        '5. Run `furnishings_generate_schedule` to produce the room staging schedule, electrical load handoff, botanical schedule, and CSI Div 12/23/26/27/32 priced BOM CSV.',
       ].join('\n'),
     },
   ],
@@ -82,9 +82,9 @@ export const furnishingsAgentTools: PluginAgentTools = {
     },
     {
       name: 'furnishings_place_item',
-      title: 'Place a furniture, rug, lamp, decor, or outdoor patio piece',
+      title: 'Place a furniture, rug, lamp, luminaire, HVAC grate, decor, or outdoor patio piece',
       description:
-        'Place any seating, table, desk, bed, freestanding storage, rug, lamp, decor, or outdoor patio furnishing (excludes cabinetry).',
+        'Place any seating, table, desk, bed, freestanding storage, rug, lamp, architectural luminaire, decorative HVAC grate/grille, decor, or outdoor patio furnishing (excludes cabinetry).',
       runsIn: 'operation',
       input: {
         levelId: z.string().optional(),
@@ -205,7 +205,7 @@ export const furnishingsAgentTools: PluginAgentTools = {
       name: 'furnishings_generate_schedule',
       title: 'Generate FF&E room schedule, electrical load handoff, botanical schedule & CSI BOM CSV',
       description:
-        'Compile room-by-room staging summaries, electronics wattage handoff to krusch:electrical, botanical plant counts, and consolidated CSI Division 12/27/32 priced BOM with formula-safe CSV exports.',
+        'Compile room-by-room staging summaries, electronics wattage handoff to krusch:electrical, botanical plant counts, and consolidated CSI Division 12/23/26/27/32 priced BOM with formula-safe CSV exports.',
       runsIn: 'operation',
       input: {
         markupPct: z.number().finite().min(0).max(200).default(0),

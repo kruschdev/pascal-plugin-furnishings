@@ -1,5 +1,5 @@
 /**
- * Clean-Room MIT Procedural 3D CAD Builders for Furniture, Soft Goods, Architectural Lighting & Outdoor Patio (54 items).
+ * Clean-Room MIT Procedural 3D CAD Builders for Furniture, Soft Goods, Architectural Lighting, HVAC Grates & Outdoor Patio (57 items).
  *
  * All geometry is emitted in local space grounded cleanly at `y = 0` (no double-applied world
  * transforms) using fresh per-build PBR material pools. Zero React or `@pascal-app/*` imports.
@@ -694,53 +694,68 @@ export function buildFurnitureCad(params: FurnitureCadParams): Group {
     // =====================================================================
     case 'vent-grate-floor-brass': {
       const plenumDark = pool.make({ color: '#181c22', roughness: 0.82, metalness: 0.2 })
+      const rimH = Math.max(0.01, h)
+      const rimW = Math.min(0.022, Math.max(0.005, Math.min(w, d) * 0.2))
+      const innerD = Math.max(0.005, d - rimW * 2)
+      const plenumH = Math.min(rimH * 0.6, Math.max(0.005, rimH * 0.55))
       // Recessed damper backing
-      addBox(g, w * 0.86, Math.max(0.01, h * 0.6), d * 0.78, 0, h * 0.3, 0, plenumDark)
+      addBox(g, w * 0.86, plenumH, Math.max(0.005, d * 0.78), 0, plenumH / 2, 0, plenumDark)
       // Outer architectural trim frame (4 bars)
-      const rimW = 0.022
-      const rimH = Math.max(0.012, h)
       addBox(g, w, rimH, rimW, 0, rimH / 2, -d / 2 + rimW / 2, mats.metal)
       addBox(g, w, rimH, rimW, 0, rimH / 2, d / 2 - rimW / 2, mats.metal)
-      addBox(g, rimW, rimH, d - rimW * 2, -w / 2 + rimW / 2, rimH / 2, 0, mats.metal)
-      addBox(g, rimW, rimH, d - rimW * 2, w / 2 - rimW / 2, rimH / 2, 0, mats.metal)
+      addBox(g, rimW, rimH, innerD, -w / 2 + rimW / 2, rimH / 2, 0, mats.metal)
+      addBox(g, rimW, rimH, innerD, w / 2 - rimW / 2, rimH / 2, 0, mats.metal)
       // Slotted louver bars
       const louverCount = 7
+      const louverW = Math.min(0.01, Math.max(0.005, (w - rimW * 2) / (louverCount * 2)))
+      const louverD = Math.max(0.005, innerD - 0.002)
       for (let i = 0; i < louverCount; i++) {
         const lx = -w * 0.36 + (i / (louverCount - 1)) * (w * 0.72)
-        addBox(g, 0.01, rimH * 0.75, d - rimW * 2.1, lx, rimH * 0.55, 0, mats.metal)
+        addBox(g, louverW, rimH * 0.75, louverD, lx, rimH * 0.55, 0, mats.metal)
       }
       return g
     }
 
     case 'vent-grate-wall-linear': {
       const plenumDark = pool.make({ color: '#181c22', roughness: 0.82, metalness: 0.2 })
-      const frameT = 0.016
-      addBox(g, w * 0.88, h * 0.78, d * 0.45, 0, h / 2, -d * 0.22, plenumDark)
+      const frameT = Math.min(0.016, Math.max(0.005, Math.min(w, h) * 0.25))
+      const innerW = Math.max(0.005, w - frameT * 2)
+      const innerH = Math.max(0.005, h - frameT * 2)
+      addBox(g, w * 0.88, h * 0.78, Math.max(0.005, d * 0.45), 0, h / 2, -d * 0.22, plenumDark)
       addBox(g, w, frameT, d, 0, h - frameT / 2, 0, mats.metal)
       addBox(g, w, frameT, d, 0, frameT / 2, 0, mats.metal)
-      addBox(g, frameT, h - frameT * 2, d, -w / 2 + frameT / 2, h / 2, 0, mats.metal)
-      addBox(g, frameT, h - frameT * 2, d, w / 2 - frameT / 2, h / 2, 0, mats.metal)
+      addBox(g, frameT, innerH, d, -w / 2 + frameT / 2, h / 2, 0, mats.metal)
+      addBox(g, frameT, innerH, d, w / 2 - frameT / 2, h / 2, 0, mats.metal)
       // Horizontal architectural linear slot bars
       const barCount = 5
+      const barH = Math.min(0.008, Math.max(0.005, innerH * 0.25))
+      const padY = Math.min(0.014, Math.max(0, (innerH - barH) * 0.25))
+      const yLo = frameT + barH / 2 + padY
+      const yHi = Math.max(yLo, h - frameT - barH / 2 - padY)
       for (let i = 0; i < barCount; i++) {
-        const ly = frameT + 0.014 + (i / (barCount - 1)) * (h - frameT * 2 - 0.028)
-        addBox(g, w - frameT * 2, 0.008, d * 0.72, 0, ly, d * 0.08, mats.metal)
+        const ly = yLo + (i / (barCount - 1)) * (yHi - yLo)
+        addBox(g, innerW, barH, Math.max(0.005, d * 0.72), 0, ly, d * 0.08, mats.metal)
       }
       return g
     }
 
     case 'vent-grille-return-flush': {
       const plenumDark = pool.make({ color: '#181c22', roughness: 0.84, metalness: 0.18 })
-      const rim = 0.028
-      addBox(g, w * 0.88, Math.max(0.012, h * 0.5), d * 0.88, 0, h * 0.72, 0, plenumDark)
+      const rim = Math.min(0.028, Math.max(0.005, Math.min(w, d) * 0.2))
+      const innerW = Math.max(0.005, w - rim * 2)
+      const innerD = Math.max(0.005, d - rim * 2)
+      const plenumH = Math.min(h * 0.5, Math.max(0.005, h * 0.45))
+      addBox(g, w * 0.88, plenumH, d * 0.88, 0, h - plenumH / 2, 0, plenumDark)
       addBox(g, w, h, rim, 0, h / 2, -d / 2 + rim / 2, mats.metal)
       addBox(g, w, h, rim, 0, h / 2, d / 2 - rim / 2, mats.metal)
-      addBox(g, rim, h, d - rim * 2, -w / 2 + rim / 2, h / 2, 0, mats.metal)
-      addBox(g, rim, h, d - rim * 2, w / 2 - rim / 2, h / 2, 0, mats.metal)
+      addBox(g, rim, h, innerD, -w / 2 + rim / 2, h / 2, 0, mats.metal)
+      addBox(g, rim, h, innerD, w / 2 - rim / 2, h / 2, 0, mats.metal)
       const bladeCount = 8
+      const bladeD = Math.min(0.012, Math.max(0.005, innerD * 0.25))
+      const zSpan = Math.max(0, innerD - bladeD)
       for (let i = 0; i < bladeCount; i++) {
-        const lz = -d * 0.37 + (i / (bladeCount - 1)) * (d * 0.74)
-        addBox(g, w - rim * 2, h * 0.6, 0.012, 0, h * 0.32, lz, mats.metal)
+        const lz = -zSpan / 2 + (i / (bladeCount - 1)) * zSpan
+        addBox(g, innerW, Math.max(0.005, h * 0.6), bladeD, 0, Math.max(0.0025, h * 0.32), lz, mats.metal)
       }
       return g
     }

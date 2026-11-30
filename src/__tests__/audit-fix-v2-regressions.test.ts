@@ -359,12 +359,12 @@ describe('Audit-Fix v2 Regressions (B1–B7, O1–O3, C1)', () => {
     expect(anchorB!.midZ).toBeCloseTo(7.5, 1)
   })
 
-  test('C1: project docs reflect 86 catalog items (no stale 75-model counts)', () => {
+  test('C1: project docs reflect 86 catalog items (no stale 75- or 83-model counts)', () => {
     const rootDir = fileURLToPath(new URL('../..', import.meta.url))
-    for (const rel of ['AGENTS.md', 'spec.md', 'docs/ARCHITECTURE.md']) {
+    for (const rel of ['AGENTS.md', 'spec.md', 'docs/ARCHITECTURE.md', 'package.json', 'README.md']) {
       const content = fs.readFileSync(path.join(rootDir, rel), 'utf8')
       expect(content).toContain('86')
-      expect(content).not.toMatch(/\b75\b/)
+      expect(content).not.toMatch(/\b(75|83)\b/)
     }
   })
 })

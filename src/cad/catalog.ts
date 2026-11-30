@@ -94,7 +94,7 @@ export function buildFurnishingCadByKind(params: UnifiedCadBuildParams): Group {
     heightM,
     woodFinish: params.woodFinish ?? 'natural-oak',
     fabricFinish: params.fabricFinish ?? 'warm-linen',
-    metalFinish: params.metalFinish ?? 'matte-black',
+    metalFinish: params.metalFinish ?? (params.kind === 'vent-grate-floor-brass' ? 'brushed-brass' : 'matte-black'),
   })
 }
 

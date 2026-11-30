@@ -187,10 +187,12 @@ export const furnishingsAgentOperations = {
         `Item kind "${itemKind}" is not a valid furniture/decor/patio item. Use furnishings_place_electronics for TVs/speakers/computers or furnishings_place_plant for trees/bushes/plants.`,
       )
     }
-    const stylePreset = (STYLE_PRESET_PALETTES[String(input.stylePreset ?? 'mid-century') as StylePreset]
-      ? String(input.stylePreset ?? 'mid-century')
-      : 'mid-century') as StylePreset
+    const hasExplicitStyle =
+      typeof input.stylePreset === 'string' && input.stylePreset in STYLE_PRESET_PALETTES
+    const stylePreset = (hasExplicitStyle ? String(input.stylePreset) : 'mid-century') as StylePreset
     const palette = STYLE_PRESET_PALETTES[stylePreset]
+    const defaultMetalFinish =
+      spec.kind === 'vent-grate-floor-brass' && !hasExplicitStyle ? 'brushed-brass' : palette.metalFinish
     const customGlbUrl = sanitizeCustomGlb(input.customGlbUrl)
     const id = deterministicId('frnitm', nodes)
     const roomName = String(input.roomName ?? 'Living Room')
@@ -221,7 +223,7 @@ export const furnishingsAgentOperations = {
       stylePreset,
       woodFinish: input.woodFinish ?? palette.woodFinish,
       fabricFinish: input.fabricFinish ?? palette.fabricFinish,
-      metalFinish: input.metalFinish ?? palette.metalFinish,
+      metalFinish: input.metalFinish ?? defaultMetalFinish,
       widthM: boundedDim(input.widthM, spec.widthM, 0.15, 10),
       depthM: boundedDim(input.depthM, spec.depthM, 0.03, 10),
       heightM: boundedDim(input.heightM, spec.heightM, 0.01, 6),
@@ -275,11 +277,12 @@ export const furnishingsAgentOperations = {
       elevationM: posY,
     })
 
-    const resolvedScreenDiag =
+    const rawScreenDiag =
       typeof input.screenDiagonalIn === 'number' && Number.isFinite(input.screenDiagonalIn)
         ? Math.min(150, Math.max(13, input.screenDiagonalIn))
         : spec.defaultScreenDiagonalIn
-    const derivedDims = deriveDisplayDimensionsM(spec.kind, resolvedScreenDiag)
+    const derivedDims = deriveDisplayDimensionsM(spec.kind, rawScreenDiag)
+    const resolvedScreenDiag = derivedDims ? rawScreenDiag : undefined
 
     const node = {
       object: 'node',
@@ -427,7 +430,33 @@ export const furnishingsAgentOperations = {
           `Cannot swap ${existing.type} to "${input.newKind}": incompatible or unknown catalog kind.`,
         )
       }
-      const posY = existingPosY ?? targetSpec.defaultElevationM
+      const oldSpec = getFurnishingSpec(String(existing.itemKind ?? existing.plantKind ?? ''))
+      const surfaceOf = (
+        s: { isCeilingMounted?: boolean; isWallMounted?: boolean; isDeskTopItem?: boolean; isFloorCovering?: boolean } | undefined,
+      ): string =>
+        s?.isCeilingMounted
+          ? 'ceiling'
+          : s?.isWallMounted
+            ? 'wall'
+            : s?.isDeskTopItem
+              ? 'desk'
+              : s?.isFloorCovering
+                ? 'floor-covering'
+                : 'floor'
+      const surfaceChanged =
+        oldSpec !== undefined &&
+        (surfaceOf(oldSpec) !== surfaceOf(targetSpec) ||
+          (oldSpec.defaultElevationM !== targetSpec.defaultElevationM &&
+            existingPosY !== undefined &&
+            Math.abs(existingPosY - oldSpec.defaultElevationM) < 0.02))
+      const posY = surfaceChanged ? targetSpec.defaultElevationM : (existingPosY ?? targetSpec.defaultElevationM)
+      if (surfaceChanged && Array.isArray(existing.position)) {
+        patch.position = [
+          finiteCoord(existing.position[0], 0),
+          round3(targetSpec.defaultElevationM),
+          finiteCoord(existing.position[2], 0),
+        ]
+      }
       patch.name = targetSpec.label
       // Clear stale price override & custom asset/brand/SKU overrides on kind swap unless explicitly supplied
       patch.unitPriceOverrideUsd =
@@ -481,10 +510,10 @@ export const furnishingsAgentOperations = {
       if (input.electronicsFinish) patch.finish = input.electronicsFinish
       if (typeof input.screenDiagonalIn === 'number' && Number.isFinite(input.screenDiagonalIn)) {
         const clampedDiag = Math.min(150, Math.max(13, input.screenDiagonalIn))
-        patch.screenDiagonalIn = clampedDiag
         const effectiveKind = typeof patch.itemKind === 'string' ? patch.itemKind : String(existing.itemKind ?? '')
         const derivedDims = deriveDisplayDimensionsM(effectiveKind, clampedDiag)
         if (derivedDims) {
+          patch.screenDiagonalIn = clampedDiag
           patch.widthM = derivedDims.widthM
           patch.heightM = derivedDims.heightM
         }
