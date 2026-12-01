@@ -26,12 +26,22 @@ import {
   formatFurnishingsScheduleCsv,
 } from './furnishings/schedule'
 import {
+  type RoomRenderPromptResult,
+  type RoomWallElevationProjectionResult,
+  type StagingDirectionCandidate,
+  type StagingDirectionsDiversityResult,
+  compileRoomRenderPrompt,
+  evaluateStagingDirectionsDiversity,
+  projectRoomWallElevations,
+} from './furnishings/spatial-grounding'
+import {
   type BudgetTier,
   type FurnishingDomain,
   type PlantSeason,
   STYLE_PRESET_PALETTES,
   type SceneNodeLike,
   type StylePreset,
+  type Vec2,
   round3,
 } from './furnishings/types'
 
@@ -39,18 +49,43 @@ function asRecord(nodes: SceneNodes): Readonly<Record<string, SceneNodeLike>> {
   return nodes as unknown as Readonly<Record<string, SceneNodeLike>>
 }
 
-function resolveLevelId(nodes: SceneNodes, requested: string | undefined, ctx?: AgentContext): string | null {
-  if (requested && nodes[requested]) return requested
-  if (ctx?.activeLevelId && nodes[ctx.activeLevelId]) return ctx.activeLevelId
+function isPlainInputRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function isValidLevelNode(nodes: SceneNodes, id: unknown): id is string {
+  if (typeof id !== 'string' || !id) return false
+  if (!Object.hasOwn(nodes, id)) return false
+  const node = asRecord(nodes)[id]
+  return Boolean(node && typeof node === 'object' && node.type === 'level')
+}
+
+function resolveLevelId(nodes: SceneNodes, requested: unknown, ctx?: AgentContext): string | null {
+  if (requested !== undefined) {
+    if (typeof requested !== 'string') return null
+    const trimmed = requested.trim()
+    if (!trimmed) return null
+    return isValidLevelNode(nodes, trimmed) ? trimmed : null
+  }
+  if (ctx?.activeLevelId && isValidLevelNode(nodes, ctx.activeLevelId)) {
+    return ctx.activeLevelId
+  }
   for (const n of Object.values(nodes)) {
-    if ((n as { type?: string }).type === 'level') return (n as { id: string }).id
+    if (
+      n &&
+      typeof n === 'object' &&
+      (n as { type?: string }).type === 'level' &&
+      typeof (n as { id?: unknown }).id === 'string'
+    ) {
+      return (n as { id: string }).id
+    }
   }
   return null
 }
 
 function deterministicId(prefix: string, nodes: SceneNodes): string {
   let idx = 1
-  while (nodes[`${prefix}_${idx}`]) idx += 1
+  while (Object.hasOwn(nodes, `${prefix}_${idx}`)) idx += 1
   return `${prefix}_${idx}`
 }
 
@@ -102,12 +137,17 @@ export const furnishingsAgentOperations = {
     }
     changes: FurnishingsOpChanges
   } => {
-    const levelId = input.levelId ? resolveLevelId(nodes, input.levelId, ctx) : null
-    if (input.levelId && !levelId) {
-      refuse('level_not_found', `Level "${input.levelId}" was not found in the scene.`)
+    if (input !== undefined && !isPlainInputRecord(input)) {
+      refuse('invalid_input', 'furnishings_autopopulate input must be an object.')
+    }
+    const safeInput = (input ?? {}) as FurnishingsAutoPopulateOptions
+    const hasExplicitLevel = safeInput.levelId !== undefined
+    const levelId = hasExplicitLevel ? resolveLevelId(nodes, safeInput.levelId, ctx) : null
+    if (hasExplicitLevel && !levelId) {
+      refuse('level_not_found', `Level "${String(safeInput.levelId)}" was not found in the scene.`)
     }
     const plan = planFurnishingsAutoPopulate(asRecord(nodes), {
-      ...input,
+      ...safeInput,
       ...(levelId ? { levelId } : {}),
     })
     if (plan.create.length === 0) {
@@ -190,7 +230,7 @@ export const furnishingsAgentOperations = {
       )
     }
     const hasExplicitStyle =
-      typeof input.stylePreset === 'string' && input.stylePreset in STYLE_PRESET_PALETTES
+      typeof input.stylePreset === 'string' && Object.hasOwn(STYLE_PRESET_PALETTES, input.stylePreset)
     const stylePreset = (hasExplicitStyle ? String(input.stylePreset) : 'mid-century') as StylePreset
     const palette = STYLE_PRESET_PALETTES[stylePreset]
     const defaultMetalFinish =
@@ -405,7 +445,7 @@ export const furnishingsAgentOperations = {
     changes: FurnishingsOpChanges
   } => {
     const nodeId = String(input.nodeId ?? '')
-    const existing = asRecord(nodes)[nodeId]
+    const existing = Object.hasOwn(nodes, nodeId) ? asRecord(nodes)[nodeId] : undefined
     if (!existing) {
       refuse('node_not_found', `Node "${nodeId}" was not found in the scene.`)
     }
@@ -628,6 +668,181 @@ export const furnishingsAgentOperations = {
         scheduleCsv: formatFurnishingsScheduleCsv(schedule),
         bomCsv: formatFurnishingsBomCsv(bom),
       },
+    }
+  },
+
+  furnishings_compile_render_prompt: (
+    nodes: SceneNodes,
+    input: {
+      roomIdOrName?: string
+      levelId?: string
+      viewId?: string
+      fromXz?: Vec2
+      lookAtXz?: Vec2
+      camera?: string
+      scene?: string
+      mustAppear?: readonly string[]
+      shellNotes?: readonly string[]
+      includeStagedItemsInMustAppear?: boolean
+    },
+    ctx?: AgentContext,
+  ): {
+    result: {
+      summary: string
+      renderPrompt: RoomRenderPromptResult
+      elevations: RoomWallElevationProjectionResult
+    }
+  } => {
+    if (input !== undefined && !isPlainInputRecord(input)) {
+      refuse('invalid_camera_view', 'furnishings_compile_render_prompt input must be a plain object.')
+    }
+    const raw = (input ?? {}) as Record<string, unknown>
+    const rec = asRecord(nodes)
+
+    let roomQuery = 'Living Room'
+    if (raw.roomIdOrName !== undefined) {
+      if (typeof raw.roomIdOrName !== 'string' || !raw.roomIdOrName.trim()) {
+        refuse('room_not_found', 'roomIdOrName must be a non-empty string when provided.')
+      }
+      roomQuery = raw.roomIdOrName.trim()
+    }
+
+    const hasExplicitLevel = raw.levelId !== undefined
+    const levelId = hasExplicitLevel ? resolveLevelId(nodes, raw.levelId, ctx) : null
+    if (hasExplicitLevel && !levelId) {
+      refuse('level_not_found', `Level "${String(raw.levelId)}" was not found in the scene.`)
+    }
+
+    let viewId = 'hero-in'
+    if (raw.viewId !== undefined) {
+      if (typeof raw.viewId !== 'string' || !raw.viewId.trim()) {
+        refuse('invalid_camera_view', 'viewId must be a non-empty string when provided.')
+      }
+      viewId = raw.viewId.trim()
+    }
+
+    if (raw.camera !== undefined && typeof raw.camera !== 'string') {
+      refuse('invalid_camera_view', 'camera must be a string when provided.')
+    }
+    if (raw.scene !== undefined && typeof raw.scene !== 'string') {
+      refuse('invalid_camera_view', 'scene must be a string when provided.')
+    }
+    if (
+      raw.includeStagedItemsInMustAppear !== undefined &&
+      typeof raw.includeStagedItemsInMustAppear !== 'boolean'
+    ) {
+      refuse('invalid_camera_view', 'includeStagedItemsInMustAppear must be a boolean when provided.')
+    }
+    if (
+      raw.mustAppear !== undefined &&
+      (!Array.isArray(raw.mustAppear) || !raw.mustAppear.every((v) => typeof v === 'string' && v.trim().length > 0))
+    ) {
+      refuse('invalid_camera_view', 'mustAppear must be an array of non-empty strings when provided.')
+    }
+    if (
+      raw.shellNotes !== undefined &&
+      (!Array.isArray(raw.shellNotes) || !raw.shellNotes.every((v) => typeof v === 'string'))
+    ) {
+      refuse('invalid_camera_view', 'shellNotes must be an array of strings when provided.')
+    }
+
+    const hasFrom = raw.fromXz !== undefined
+    const hasLook = raw.lookAtXz !== undefined
+    if (hasFrom !== hasLook) {
+      refuse(
+        'invalid_camera_view',
+        'Provide both fromXz and lookAtXz together, or omit both for an automatic axial camera view.',
+      )
+    }
+    const isFiniteVec2 = (v: unknown): v is Vec2 =>
+      Array.isArray(v) &&
+      v.length === 2 &&
+      typeof v[0] === 'number' &&
+      Number.isFinite(v[0]) &&
+      typeof v[1] === 'number' &&
+      Number.isFinite(v[1])
+    if (hasFrom && (!isFiniteVec2(raw.fromXz) || !isFiniteVec2(raw.lookAtXz))) {
+      refuse('invalid_camera_view', 'fromXz and lookAtXz must both be finite [x, z] coordinate pairs.')
+    }
+
+    let elevations: RoomWallElevationProjectionResult
+    try {
+      elevations = projectRoomWallElevations(rec, roomQuery, {
+        ...(levelId ? { levelId } : {}),
+      })
+    } catch (err) {
+      refuse('room_not_found', err instanceof Error ? err.message : `Room "${roomQuery}" not found.`)
+    }
+
+    const b = elevations.room.bounds
+    const spanX = Math.max(0.5, b.maxX - b.minX)
+    const spanZ = Math.max(0.5, b.maxZ - b.minZ)
+    const resolvedFromXz: Vec2 = hasFrom
+      ? (raw.fromXz as Vec2)
+      : [round3(b.minX + spanX * 0.22), round3(b.maxZ - spanZ * 0.15)]
+    const resolvedLookAtXz: Vec2 = hasLook
+      ? (raw.lookAtXz as Vec2)
+      : [round3(b.minX + spanX * 0.62), round3(b.minZ + spanZ * 0.15)]
+
+    let renderPrompt: RoomRenderPromptResult
+    try {
+      renderPrompt = compileRoomRenderPrompt(
+        rec,
+        elevations.roomId,
+        {
+          id: viewId,
+          fromXz: resolvedFromXz,
+          lookAtXz: resolvedLookAtXz,
+          ...(typeof raw.camera === 'string' && raw.camera.trim() ? { camera: raw.camera.trim() } : {}),
+          ...(typeof raw.scene === 'string' && raw.scene.trim() ? { scene: raw.scene.trim() } : {}),
+        },
+        {
+          ...(levelId ? { levelId } : {}),
+          ...(raw.mustAppear !== undefined ? { mustAppear: raw.mustAppear as readonly string[] } : {}),
+          ...(raw.shellNotes !== undefined ? { shellNotes: raw.shellNotes as readonly string[] } : {}),
+          includeStagedItemsInMustAppear: (raw.includeStagedItemsInMustAppear as boolean | undefined) ?? true,
+        },
+      )
+    } catch (err) {
+      refuse('invalid_camera_view', err instanceof Error ? err.message : 'Invalid camera view parameters.')
+    }
+
+    const summary = `${renderPrompt.roomName} [${renderPrompt.viewId}]: ${elevations.walls.length} wall(s), ${renderPrompt.solidWallIds.length} solid, ${renderPrompt.visibleWindowWalls.length} visible window wall(s), ${elevations.attributions.length} wall-attributed item(s), ${renderPrompt.sceneConflicts.length} scene conflict(s)`
+    return {
+      result: {
+        summary,
+        renderPrompt,
+        elevations,
+      },
+    }
+  },
+
+  furnishings_check_directions_diversity: (
+    _nodes: SceneNodes,
+    input: {
+      candidates: readonly StagingDirectionCandidate[]
+      axes?: readonly string[]
+      minDifferingAxes?: number
+      similarityThreshold?: number
+      requiredBudgetTiers?: readonly BudgetTier[]
+    },
+    _ctx?: AgentContext,
+  ): {
+    result: StagingDirectionsDiversityResult
+  } => {
+    if (!isPlainInputRecord(input)) {
+      refuse('invalid_diversity_spec', 'furnishings_check_directions_diversity input must be a plain object.')
+    }
+    try {
+      const report = evaluateStagingDirectionsDiversity(input.candidates, {
+        ...(input.axes !== undefined ? { axes: input.axes } : {}),
+        ...(input.minDifferingAxes !== undefined ? { minDifferingAxes: input.minDifferingAxes } : {}),
+        ...(input.similarityThreshold !== undefined ? { similarityThreshold: input.similarityThreshold } : {}),
+        ...(input.requiredBudgetTiers !== undefined ? { requiredBudgetTiers: input.requiredBudgetTiers } : {}),
+      })
+      return { result: report }
+    } catch (err) {
+      refuse('invalid_diversity_spec', err instanceof Error ? err.message : 'Invalid staging directions specification.')
     }
   },
 } satisfies Record<string, unknown>

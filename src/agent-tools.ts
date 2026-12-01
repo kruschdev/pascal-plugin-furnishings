@@ -22,7 +22,9 @@ import {
   STYLE_PRESETS,
   WOOD_FINISHES,
 } from './furnishings/types'
+import { DEFAULT_STAGING_DESIGN_AXES } from './furnishings/spatial-grounding'
 
+const Vec2Xz = z.tuple([z.number().finite(), z.number().finite()])
 const Vec3 = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()])
 
 export const furnishingsAgentTools: PluginAgentTools = {
@@ -40,7 +42,8 @@ export const furnishingsAgentTools: PluginAgentTools = {
         `2. Search the ${FURNISHINGS_CATALOG.length}-item catalog via \`furnishings_search_catalog\` and place individual items using \`furnishings_place_item\`, \`furnishings_place_electronics\`, or \`furnishings_place_plant\`.`,
         '3. Swap finishes, species, screen sizes, or compatible sibling items live with `furnishings_swap_item`.',
         '4. Run `furnishings_audit_layout` to check overlaps, door egress clearances, TV viewing distance, stereo symmetry, 15A branch circuit loads, and tree-to-foundation clearance.',
-        '5. Run `furnishings_generate_schedule` to produce the room staging schedule, electrical load handoff, botanical schedule, and CSI Div 12/23/26/27/32 priced BOM CSV.',
+        '5. Run `furnishings_compile_render_prompt` for grounded camera-relative interior render prompts + right-handed wall elevations, and `furnishings_check_directions_diversity` to verify multi-option staging proposals differ on >= 4 of 7 structural axes.',
+        '6. Run `furnishings_generate_schedule` to produce the room staging schedule, electrical load handoff, botanical schedule, and CSI Div 12/23/26/27/32 priced BOM CSV.',
       ].join('\n'),
     },
   ],
@@ -218,6 +221,51 @@ export const furnishingsAgentTools: PluginAgentTools = {
         budgetTier: z.enum(BUDGET_TIERS).optional(),
         stylePreset: z.enum(STYLE_PRESETS).optional(),
         season: z.enum(PLANT_SEASONS).optional(),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    },
+    {
+      name: 'furnishings_compile_render_prompt',
+      title: 'Compile grounded interior render prompt & right-handed wall elevations for a room',
+      description:
+        'Project a staged room into right-handed wall elevations and compile a hallucination-guarded camera render prompt with solid-wall invariants, tight-room scale lock, camera LEFT/AHEAD/RIGHT/BEHIND orientation, and scene conflict auditing.',
+      runsIn: 'operation',
+      input: {
+        roomIdOrName: z.string().trim().min(1).default('Living Room'),
+        levelId: z.string().trim().min(1).optional(),
+        viewId: z.string().trim().min(1).default('hero-in'),
+        fromXz: Vec2Xz.optional(),
+        lookAtXz: Vec2Xz.optional(),
+        camera: z.string().optional(),
+        scene: z.string().optional(),
+        mustAppear: z.array(z.string().trim().min(1)).optional(),
+        shellNotes: z.array(z.string()).optional(),
+        includeStagedItemsInMustAppear: z.boolean().default(true),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    },
+    {
+      name: 'furnishings_check_directions_diversity',
+      title: 'Verify multi-option room staging directions differ on >= 4 of 7 structural axes',
+      description:
+        `Audit candidate interior staging directions across (${DEFAULT_STAGING_DESIGN_AXES.join(', ')}) with lexical Jaccard near-duplicate rejection and required budget-tier coverage.`,
+      runsIn: 'operation',
+      input: {
+        candidates: z
+          .array(
+            z.object({
+              id: z.string().trim().min(1),
+              name: z.string().optional(),
+              budgetTier: z.enum(BUDGET_TIERS).optional(),
+              axes: z.record(z.string(), z.string()),
+            }),
+          )
+          .min(1)
+          .max(30),
+        axes: z.array(z.string().trim().min(1)).min(1).max(20).optional(),
+        minDifferingAxes: z.number().int().min(1).max(20).optional(),
+        similarityThreshold: z.number().finite().gt(0).max(1).default(0.72),
+        requiredBudgetTiers: z.array(z.enum(BUDGET_TIERS)).optional(),
       },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
     },

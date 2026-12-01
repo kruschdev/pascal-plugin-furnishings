@@ -115,6 +115,8 @@ export const furnishingsChatExtension: PluginChatExtension = {
     furnishings_swap_item: () => import('./ui/chat-card'),
     furnishings_audit_layout: () => import('./ui/chat-card'),
     furnishings_generate_schedule: () => import('./ui/chat-card'),
+    furnishings_compile_render_prompt: () => import('./ui/chat-card'),
+    furnishings_check_directions_diversity: () => import('./ui/chat-card'),
   },
   actions: [
     {
