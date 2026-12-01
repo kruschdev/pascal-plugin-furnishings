@@ -612,6 +612,27 @@ export function auditSceneFurnishings(
     }
   }
 
+  // 10. FRN-ROOM-01: Sleep furniture must never be placed in non-sleeping wet/service rooms (bathroom, closet, kitchen, laundry, garage, hallway)
+  const NON_SLEEP_ROOM_KINDS = new Set(['bathroom', 'closet', 'kitchen', 'laundry', 'garage', 'hallway'])
+  for (const it of items) {
+    if (!it.kind.startsWith('bed-') && it.kind !== 'bunk-bed') continue
+    const levelRooms = it.levelId
+      ? anatomy.rooms.filter((r) => !r.levelId || r.levelId === it.levelId)
+      : anatomy.rooms
+    const containing = findContainingRoom(it.x, it.z, levelRooms)
+    if (containing && NON_SLEEP_ROOM_KINDS.has(containing.kind)) {
+      findings.push({
+        code: 'FRN-ROOM-01',
+        severity: 'error',
+        category: 'ergonomics',
+        nodeId: it.node.id,
+        roomName: containing.name,
+        message: `Bed "${it.label}" is placed inside non-bedroom "${containing.name}" (classified as ${containing.kind}).`,
+        recommendation: 'Remove sleep furniture from wet/service/closet spaces or verify the room zone classification.',
+      })
+    }
+  }
+
   const errorCount = findings.filter((f) => f.severity === 'error').length
   const warningCount = findings.filter((f) => f.severity === 'warning').length
   const infoCount = findings.filter((f) => f.severity === 'info').length

@@ -23,6 +23,10 @@ import {
   polygonBounds2D,
 } from '@kruschdev/pascal-mep-kernel/anatomy'
 import {
+  type BlueprintRoomFurnishingPlan,
+  type BlueprintWallSide,
+  ROOM_STAGING_KINDS,
+  type RoomStagingKind,
   SQM_TO_SQFT,
   type OrientedPrismY,
   type SceneNodeLike,
@@ -31,7 +35,6 @@ import {
   round2,
   round3,
 } from './types'
-import type { RoomStagingKind } from './types'
 
 export type FurnishingRoomAnalysis = {
   readonly id: string
@@ -46,6 +49,7 @@ export type FurnishingRoomAnalysis = {
   readonly areaSqm: number
   readonly areaSqft: number
   readonly isOutdoor: boolean
+  readonly furnishingPlan?: BlueprintRoomFurnishingPlan
 }
 
 export type FurnishingWallAnalysis = {
@@ -92,24 +96,114 @@ export type BuildingFurnishingsAnatomy = {
   readonly footprintBounds: XzBounds2D | null
 }
 
+const VALID_ROOM_KINDS = new Set<string>(ROOM_STAGING_KINDS)
+
+function parseRoomKindOverride(raw: unknown): RoomStagingKind | undefined {
+  if (typeof raw !== 'string') return undefined
+  const k = raw.trim().toLowerCase()
+  return VALID_ROOM_KINDS.has(k) ? (k as RoomStagingKind) : undefined
+}
+
+function extractFurnishingPlan(node: SceneNodeLike | undefined): BlueprintRoomFurnishingPlan | undefined {
+  if (!node) return undefined
+  const meta = node.metadata as Record<string, unknown> | undefined
+  if (!meta || typeof meta !== 'object') return undefined
+  const rawPlan = meta.furnishingPlan as Record<string, unknown> | undefined
+  const metaRoomKind = parseRoomKindOverride(meta.roomKind ?? meta.stagingKind)
+  if (!rawPlan || typeof rawPlan !== 'object') {
+    return metaRoomKind ? { roomKind: metaRoomKind } : undefined
+  }
+  const roomKind = parseRoomKindOverride(rawPlan.roomKind) ?? metaRoomKind
+  const mode =
+    rawPlan.mode === 'blueprint-only' || rawPlan.mode === 'blueprint-plus-auto' || rawPlan.mode === 'skip'
+      ? rawPlan.mode
+      : undefined
+  const preferredAnchorWall =
+    rawPlan.preferredAnchorWall === 'north' ||
+    rawPlan.preferredAnchorWall === 'south' ||
+    rawPlan.preferredAnchorWall === 'east' ||
+    rawPlan.preferredAnchorWall === 'west' ||
+    rawPlan.preferredAnchorWall === 'center' ||
+    rawPlan.preferredAnchorWall === 'auto'
+      ? rawPlan.preferredAnchorWall
+      : undefined
+  const bedSize =
+    rawPlan.bedSize === 'king' ||
+    rawPlan.bedSize === 'queen' ||
+    rawPlan.bedSize === 'twin' ||
+    rawPlan.bedSize === 'bunk'
+      ? rawPlan.bedSize
+      : undefined
+  const items = Array.isArray(rawPlan.items) ? (rawPlan.items as BlueprintRoomFurnishingPlan['items']) : undefined
+  return {
+    ...(roomKind ? { roomKind } : {}),
+    ...(mode ? { mode } : {}),
+    ...(preferredAnchorWall ? { preferredAnchorWall } : {}),
+    ...(bedSize ? { bedSize } : {}),
+    ...(items ? { items } : {}),
+  }
+}
+
 /**
  * Multilingual room name classifier for interior staging & exterior patios.
+ *
+ * Specific functional nouns (`bathroom`, `closet`/`W.I.C.`/`pantry`, `laundry`, `kitchen`,
+ * `patio`/`balcony`, `office`, `dining`, `living`, `entryway`, `hallway`, `garage`) always
+ * take precedence over generic prefixes (`master`, `primary`, `suite`, `guest`) so rooms
+ * like "Master Bathroom" or "Master W.I.C." are never misclassified as bedrooms.
  */
 export function classifyRoomStagingKind(name: string | undefined, category?: string): RoomStagingKind {
   const text = `${name ?? ''} ${category ?? ''}`.toLowerCase()
+  if (/(\bbath\b|bathroom|salle\s*de\s*bain|\bw\.?c\.?\b|toilet|powder|\bpdr\.?\b|shower|\bbad\b)/.test(text)) {
+    return 'bathroom'
+  }
+  if (/(\bw\.?\s*i\.?\s*c\.?\b|walk[-\s]*in|closet|wardrobe|dressing\s*room|linen|pantry|storage)/.test(text)) {
+    return 'closet'
+  }
+  if (/(laundry|washroom|\butility\b)/.test(text)) return 'laundry'
+  if (/(kitchen|kitchenette|cuisine|k[üu]che|cocina)/.test(text)) return 'kitchen'
   if (/(theater|cinema|media|home\s*theater|screening|game\s*room|gaming)/.test(text)) return 'media'
-  if (/(living|salon|sejour|séjour|family|lounge|great\s*room|den|sitting|wohnzimmer)/.test(text)) return 'living'
-  if (/(bed|chambre|master|primary|suite|guest\s*room|nursery|schlafzimmer|dormitorio)/.test(text)) return 'bedroom'
+  if (/(living|salon|sejour|séjour|family|lounge|great\s*room|\bden\b|sitting|wohnzimmer|studio)/.test(text)) {
+    return 'living'
+  }
   if (/(dining|salle\s*[àa]\s*manger|breakfast|nook|esszimmer|comedor)/.test(text)) return 'dining'
   if (/(office|study|bureau|workspace|library|desk|arbeitszimmer|estudio)/.test(text)) return 'office'
   if (/(patio|deck|terrace|terrasse|balcony|balcon|porch|veranda|lanai|pool\s*deck|loggia)/.test(text)) return 'patio'
   if (/(yard|garden|jardin|lawn|courtyard|exterior|site|landscape)/.test(text)) return 'yard'
   if (/(entry|foyer|mudroom|vestibule|entr[ée]e|lobby)/.test(text)) return 'entryway'
-  if (/(hall|corridor|couloir|passage|landing)/.test(text)) return 'hallway'
-  if (/(kitchen|cuisine|k[üu]che|cocina|pantry)/.test(text)) return 'kitchen'
-  if (/(bath|salle\s*de\s*bain|wc|toilet|powder|shower|ensuite|bad)/.test(text)) return 'bathroom'
-  if (/(garage|carport|workshop|utility|laundry|mechanical)/.test(text)) return 'garage'
+  if (/(hall|corridor|couloir|passage|landing|stair)/.test(text)) return 'hallway'
+  if (/(garage|carport|workshop|mechanical|boiler)/.test(text)) return 'garage'
+  if (/(bed|chambre|master|primary|suite|guest\s*room|nursery|schlafzimmer|dormitorio)/.test(text)) return 'bedroom'
   return 'general'
+}
+
+const BATH_FIXTURE_RE = /(water-closet|toilet|lavatory|vanity|shower|bathtub|tub-shower|bidet|urinal)/i
+const LAUNDRY_FIXTURE_RE = /(clothes-washer|washer|dryer|laundry-sink|utility-sink)/i
+const KITCHEN_FIXTURE_RE = /(kitchen-sink|dishwasher|garbage-disposal|range|cooktop)/i
+
+function inferRoomKindFromFixtures(
+  room: { levelId: string | null; polygon: readonly Vec2[] },
+  nodes: Readonly<Record<string, SceneNodeLike>>,
+): RoomStagingKind | null {
+  let bathHits = 0
+  let laundryHits = 0
+  let kitchenHits = 0
+  for (const n of Object.values(nodes)) {
+    if (n.visible === false) continue
+    if (n.type !== 'plumbing:fixture') continue
+    if (room.levelId && !belongsToLevel(nodes, n, room.levelId)) continue
+    const pos = Array.isArray(n.position) ? n.position : null
+    if (!pos || typeof pos[0] !== 'number' || typeof pos[2] !== 'number') continue
+    if (!pointInPolygon2D(pos[0], pos[2], room.polygon)) continue
+    const fk = String(n.fixtureKind ?? n.kind ?? n.name ?? '')
+    if (BATH_FIXTURE_RE.test(fk)) bathHits++
+    else if (LAUNDRY_FIXTURE_RE.test(fk)) laundryHits++
+    else if (KITCHEN_FIXTURE_RE.test(fk)) kitchenHits++
+  }
+  if (bathHits > 0) return 'bathroom'
+  if (laundryHits > 0) return 'laundry'
+  if (kitchenHits > 0) return 'kitchen'
+  return null
 }
 
 export function extractBuildingFurnishingsAnatomy(
@@ -210,7 +304,18 @@ export function extractBuildingFurnishingsAnatomy(
         const bounds = polygonBounds2D(poly)
         if (!bounds) continue
         const name = typeof node.name === 'string' && node.name.trim() ? node.name.trim() : `Room ${rooms.length + 1}`
-        const kind = classifyRoomStagingKind(name, typeof node.category === 'string' ? node.category : undefined)
+        const furnishingPlan = extractFurnishingPlan(node)
+        const nameKind = classifyRoomStagingKind(name, typeof node.category === 'string' ? node.category : undefined)
+        const fixtureKind = inferRoomKindFromFixtures({ levelId, polygon: poly }, nodes)
+        let kind: RoomStagingKind = furnishingPlan?.roomKind ?? nameKind
+        // Evidence-based safety net: physical plumbing bath/laundry fixtures override misnamed/ambiguous rooms
+        if (!furnishingPlan?.roomKind && fixtureKind) {
+          if (fixtureKind === 'bathroom' || fixtureKind === 'laundry') {
+            kind = fixtureKind
+          } else if (fixtureKind === 'kitchen' && (kind === 'general' || kind === 'bedroom')) {
+            kind = 'kitchen'
+          }
+        }
         const isOutdoor = kind === 'patio' || kind === 'yard'
         seenRoomIds.add(node.id)
         rooms.push({
@@ -226,6 +331,7 @@ export function extractBuildingFurnishingsAnatomy(
           areaSqm: round2(areaSqM),
           areaSqft: round2(areaSqM * SQM_TO_SQFT),
           isOutdoor,
+          ...(furnishingPlan ? { furnishingPlan } : {}),
         })
       }
     }
@@ -338,22 +444,44 @@ export function minDistanceToExteriorWallM(
   return minD
 }
 
+export type SolidWallAnchor = {
+  readonly wall: FurnishingWallAnalysis
+  readonly midX: number
+  readonly midZ: number
+  readonly inwardNx: number
+  readonly inwardNz: number
+  readonly yawRad: number
+  readonly spanLenM: number
+  readonly score: number
+}
+
+function cardinalAlignmentBonus(
+  inwardNx: number,
+  inwardNz: number,
+  preferredSide?: BlueprintWallSide,
+): number {
+  if (!preferredSide || preferredSide === 'auto' || preferredSide === 'center') return 0
+  // Pascal world axes: -Z = north (inward normal +Z), +Z = south (inward -Z), -X = west (inward +X), +X = east (inward -X)
+  if (preferredSide === 'north' && inwardNz > 0.7) return 12
+  if (preferredSide === 'south' && inwardNz < -0.7) return 12
+  if (preferredSide === 'west' && inwardNx > 0.7) return 12
+  if (preferredSide === 'east' && inwardNx < -0.7) return 12
+  return 0
+}
+
 /**
- * Find the longest solid (opening-free) wall segment bordering a room for anchoring TVs, beds, or sofas.
+ * Return all valid solid (opening-free) wall segments bordering a room, ranked best-first.
+ * Supports optional cardinal preference (`north`/`south`/`east`/`west`) from blueprint plans
+ * and enables multi-wall fallback when the top wall is obstructed by a door swing or fixture.
  */
-export function findBestSolidWallForRoom(
+export function findRankedSolidWallsForRoom(
   room: FurnishingRoomAnalysis,
   walls: readonly FurnishingWallAnalysis[],
-): { wall: FurnishingWallAnalysis; midX: number; midZ: number; inwardNx: number; inwardNz: number; yawRad: number } | null {
-  let bestScore = -1
-  let best: {
-    wall: FurnishingWallAnalysis
-    midX: number
-    midZ: number
-    inwardNx: number
-    inwardNz: number
-    yawRad: number
-  } | null = null
+  preferredSide?: BlueprintWallSide,
+  options?: { readonly allowWindows?: boolean },
+): SolidWallAnchor[] {
+  const allowWindows = options?.allowWindows ?? false
+  const candidates: SolidWallAnchor[] = []
 
   for (const w of walls) {
     if (room.levelId && w.levelId && w.levelId !== room.levelId) continue
@@ -379,14 +507,18 @@ export function findBestSolidWallForRoom(
     }
     const spanStartU = Math.max(0, minRoomU)
     const spanEndU = Math.min(w.lengthM, maxRoomU)
-    if (spanEndU - spanStartU < 1.4) continue
+    if (spanEndU - spanStartU < 1.1) continue
 
-    // Compute longest uninterrupted solid span on this wall within the room's extent
-    const intervals = [...w.openingIntervals].sort((a, b) => a.startU - b.startU)
+    // Compute longest uninterrupted span on this wall within the room's extent.
+    // Floor-standing furniture (beds, desks, dressers) may back against windowed walls when
+    // solid walls are obstructed by doors (`allowWindows: true`), while still preferring solid walls.
+    const blockingIntervals = [...w.openingIntervals]
+      .filter((iv) => !allowWindows || iv.kind === 'door')
+      .sort((a, b) => a.startU - b.startU)
     let prevU = spanStartU
     let bestSpanLen = 0
     let bestSpanMidU = (spanStartU + spanEndU) / 2
-    for (const iv of intervals) {
+    for (const iv of blockingIntervals) {
       if (iv.endU <= spanStartU) continue
       if (iv.startU >= spanEndU) break
       const clampedStart = Math.max(spanStartU, iv.startU)
@@ -402,7 +534,7 @@ export function findBestSolidWallForRoom(
       bestSpanLen = spanEndU - prevU
       bestSpanMidU = prevU + (spanEndU - prevU) / 2
     }
-    if (bestSpanLen < 1.4) continue
+    if (bestSpanLen < 1.1) continue
 
     // Orient inward normal toward room centroid from the clipped span midpoint
     const spanMidX = w.start[0] + w.ux * bestSpanMidU
@@ -418,25 +550,51 @@ export function findBestSolidWallForRoom(
     const pz = spanMidZ + inwardNz * 0.4
     if (!pointInPolygon2D(px, pz, room.polygon)) continue
 
-    // Prefer longer solid spans; slightly reward opening-free spans for TVs/beds
-    const hasOpeningInSpan = intervals.some((iv) => iv.endU > spanStartU && iv.startU < spanEndU)
-    const score = bestSpanLen + (hasOpeningInSpan ? 0 : 0.5)
-    if (score > bestScore) {
-      bestScore = score
-      // Yaw so local +Z faces inward into the room
-      const yawRad = Math.atan2(inwardNx, inwardNz)
-      best = {
-        wall: w,
-        midX: round3(spanMidX),
-        midZ: round3(spanMidZ),
-        inwardNx,
-        inwardNz,
-        yawRad: round3(yawRad),
-      }
-    }
+    // Prefer longer spans; reward genuinely opening-free walls and blueprint preferred cardinal walls
+    const hasAnyOpeningInSpan = w.openingIntervals.some((iv) => iv.endU > spanStartU && iv.startU < spanEndU)
+    const hasDoorInSpan = w.openingIntervals.some(
+      (iv) => iv.kind === 'door' && iv.endU > spanStartU && iv.startU < spanEndU,
+    )
+    const score =
+      bestSpanLen +
+      (hasAnyOpeningInSpan ? 0 : 0.8) +
+      (hasDoorInSpan ? -0.4 : 0.4) +
+      cardinalAlignmentBonus(inwardNx, inwardNz, preferredSide)
+    const yawRad = Math.atan2(inwardNx, inwardNz)
+    candidates.push({
+      wall: w,
+      midX: round3(spanMidX),
+      midZ: round3(spanMidZ),
+      inwardNx,
+      inwardNz,
+      yawRad: round3(yawRad),
+      spanLenM: round3(bestSpanLen),
+      score: round3(score),
+    })
   }
 
-  return best
+  candidates.sort((a, b) => b.score - a.score)
+  return candidates
+}
+
+/**
+ * Find the longest solid (opening-free) wall segment bordering a room for anchoring TVs, beds, or sofas.
+ */
+export function findBestSolidWallForRoom(
+  room: FurnishingRoomAnalysis,
+  walls: readonly FurnishingWallAnalysis[],
+  preferredSide?: BlueprintWallSide,
+): { wall: FurnishingWallAnalysis; midX: number; midZ: number; inwardNx: number; inwardNz: number; yawRad: number } | null {
+  const best = findRankedSolidWallsForRoom(room, walls, preferredSide)[0]
+  if (!best) return null
+  return {
+    wall: best.wall,
+    midX: best.midX,
+    midZ: best.midZ,
+    inwardNx: best.inwardNx,
+    inwardNz: best.inwardNz,
+    yawRad: best.yawRad,
+  }
 }
 
 /**

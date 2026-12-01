@@ -303,20 +303,70 @@ export const STYLE_PRESET_PALETTES: Readonly<Record<StylePreset, StylePresetPale
   },
 }
 
-export type RoomStagingKind =
-  | 'living'
-  | 'bedroom'
-  | 'dining'
-  | 'office'
-  | 'media'
-  | 'entryway'
-  | 'hallway'
-  | 'kitchen'
-  | 'bathroom'
-  | 'patio'
-  | 'yard'
-  | 'garage'
-  | 'general'
+export const ROOM_STAGING_KINDS = [
+  'living',
+  'bedroom',
+  'dining',
+  'office',
+  'media',
+  'entryway',
+  'hallway',
+  'kitchen',
+  'bathroom',
+  'closet',
+  'laundry',
+  'patio',
+  'yard',
+  'garage',
+  'general',
+] as const
+
+export type RoomStagingKind = (typeof ROOM_STAGING_KINDS)[number]
+
+export type BlueprintWallSide = 'north' | 'south' | 'east' | 'west' | 'center' | 'auto'
+
+export type BlueprintFurnishingItemDirective = {
+  readonly kind: string
+  /** Optional explicit wall anchor (`north`=-Z, `south`=+Z, `west`=-X, `east`=+X, `center`, or `auto`) */
+  readonly wall?: BlueprintWallSide
+  /** Optional explicit world XZ position in meters (overrides wall placement) */
+  readonly position?: readonly [number, number]
+  /** Optional elevation in meters (e.g., wall-mounted TV height) */
+  readonly yM?: number
+  /** Optional explicit yaw rotation in radians */
+  readonly rotationRad?: number
+  /** Offset along the chosen wall tangent in meters from wall midpoint */
+  readonly offsetAlongWallM?: number
+  /** Inward distance from the chosen wall face in meters */
+  readonly distanceFromWallM?: number
+  /** Optional repeat count (e.g., 4 bar stools along a kitchen island or dining chairs) */
+  readonly count?: number
+  /** Spacing between repeated items in meters (defaults to item width + 0.18m) */
+  readonly spacingM?: number
+  /** Optional override width/depth in meters (useful for area rugs) */
+  readonly widthM?: number
+  readonly depthM?: number
+  readonly screenDiagonalIn?: number
+  readonly channelRole?: ElectronicsChannelRole
+  readonly ignoreCollision?: boolean
+}
+
+export type BlueprintRoomFurnishingPlan = {
+  /** Explicit room classification override from architectural plans / design deck */
+  readonly roomKind?: RoomStagingKind
+  /**
+   * - `'blueprint-only'`: place ONLY `items` specified by the architectural plans
+   * - `'blueprint-plus-auto'`: place `items` first, then run room auto-staging in remaining clear space
+   * - `'skip'`: leave room un-staged (e.g. built-in cabinetry/millwork/closet shelving only)
+   */
+  readonly mode?: 'blueprint-only' | 'blueprint-plus-auto' | 'skip'
+  /** Preferred anchor wall for the room's primary furniture group (bed, sofa/TV, desk) */
+  readonly preferredAnchorWall?: BlueprintWallSide
+  /** Explicit bed size override when staging a bedroom */
+  readonly bedSize?: 'king' | 'queen' | 'twin' | 'bunk'
+  /** Explicit blueprint/design-deck furniture, electronics, or plant placements */
+  readonly items?: readonly BlueprintFurnishingItemDirective[]
+}
 
 export type FurnishingElectricalDemand = {
   readonly required: boolean

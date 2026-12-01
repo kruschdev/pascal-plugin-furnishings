@@ -17,14 +17,16 @@ import { belongsToLevel, pointInPolygon2D, resolveNodeLevelId } from '@kruschdev
 import { buildFurnishingElectricalDemand, deriveDisplayDimensionsM, getFurnishingSpec } from './catalog'
 import {
   type FurnishingRoomAnalysis,
+  type SolidWallAnchor,
   createFurnishingPrismY,
   extractBuildingFurnishingsAnatomy,
-  findBestSolidWallForRoom,
   findContainingRoom,
+  findRankedSolidWallsForRoom,
   minDistanceToExteriorWallM,
   orientedPrismsIntersect,
 } from './geometry'
 import {
+  type BlueprintFurnishingItemDirective,
   type BudgetTier,
   PLANT_MATURITY_SCALE,
   type PlantMaturity,
@@ -184,6 +186,29 @@ export function planFurnishingsAutoPopulate(
   const placedWallPrisms: Array<{ levelId: string; prism: OrientedPrismY }> = []
   for (const n of Object.values(nodes)) {
     if (deletedSet.has(n.id) || n.visible === false) continue
+    // Seed existing plumbing fixtures (toilets, vanities, tubs, sinks, washers) so furniture never overlaps MEP fixtures
+    if (n.type === 'plumbing:fixture') {
+      const pos = Array.isArray(n.position) ? n.position : null
+      if (pos && typeof pos[0] === 'number' && typeof pos[2] === 'number') {
+        const fw = typeof n.widthM === 'number' && Number.isFinite(n.widthM) ? n.widthM : 0.75
+        const fd = typeof n.depthM === 'number' && Number.isFinite(n.depthM) ? n.depthM : 0.75
+        const fh = typeof n.heightM === 'number' && Number.isFinite(n.heightM) ? n.heightM : 0.9
+        const lv = resolveNodeLevelId(nodes, n) ?? targetLevelId
+        placedPrisms.push({
+          levelId: lv,
+          prism: createFurnishingPrismY({
+            centerX: pos[0],
+            centerZ: pos[2],
+            yawRad: extractNodeYawRad(n.rotation),
+            widthM: fw,
+            depthM: fd,
+            yMin: 0,
+            yMax: fh,
+          }),
+        })
+      }
+      continue
+    }
     if (n.type !== 'furnishings:item' && n.type !== 'furnishings:electronics' && n.type !== 'furnishings:plant') {
       continue
     }
@@ -526,11 +551,112 @@ export function planFurnishingsAutoPopulate(
     return true
   }
 
+  const placeBlueprintDirective = (
+    room: FurnishingRoomAnalysis,
+    levelId: string,
+    dir: BlueprintFurnishingItemDirective,
+    seedBase: number,
+  ): boolean => {
+    const spec = getFurnishingSpec(dir.kind)
+    if (!spec) return false
+    const insideRoom = (x: number, z: number): boolean => pointInPolygon2D(x, z, room.polygon)
+    const count = Math.max(1, Math.min(12, Math.floor(dir.count ?? 1)))
+    const spacing = dir.spacingM ?? spec.widthM + 0.18
+
+    let baseX = room.centroid[0]
+    let baseZ = room.centroid[1]
+    let baseYaw = dir.rotationRad ?? 0
+    let tangX = 1
+    let tangZ = 0
+
+    if (dir.position && Number.isFinite(dir.position[0]) && Number.isFinite(dir.position[1])) {
+      baseX = dir.position[0]
+      baseZ = dir.position[1]
+      tangX = Math.cos(baseYaw)
+      tangZ = -Math.sin(baseYaw)
+    } else if (dir.wall && dir.wall !== 'center') {
+      const wallAnchor = findRankedSolidWallsForRoom(room, anatomy.walls, dir.wall)[0]
+      if (wallAnchor) {
+        const dist = dir.distanceFromWallM ?? (spec.isWallMounted ? 0.12 : spec.depthM / 2 + 0.14)
+        const off = dir.offsetAlongWallM ?? 0
+        tangX = -wallAnchor.inwardNz
+        tangZ = wallAnchor.inwardNx
+        baseX = wallAnchor.midX + wallAnchor.inwardNx * dist + tangX * off
+        baseZ = wallAnchor.midZ + wallAnchor.inwardNz * dist + tangZ * off
+        baseYaw = dir.rotationRad ?? wallAnchor.yawRad
+      }
+    }
+
+    let placedAny = false
+    for (let k = 0; k < count; k++) {
+      const shift = count === 1 ? 0 : (k - (count - 1) / 2) * spacing
+      const px = baseX + tangX * shift
+      const pz = baseZ + tangZ * shift
+      if (!room.isOutdoor && !insideRoom(px, pz)) continue
+      if (spec.nodeType === 'furnishings:plant') {
+        const ok = addPlant({
+          levelId,
+          kind: spec.kind,
+          x: px,
+          z: pz,
+          rotation: baseYaw,
+          zoneName: room.name,
+          isOutdoor: room.isOutdoor,
+          registerCollision: true,
+          seed: seedBase + k * 7,
+        })
+        if (ok) placedAny = true
+      } else if (spec.nodeType === 'furnishings:electronics') {
+        if (!includeElectronics) continue
+        const ok = addElectronics({
+          levelId,
+          kind: spec.kind,
+          x: px,
+          y: dir.yM ?? spec.defaultElevationM,
+          z: pz,
+          rotation: baseYaw,
+          roomName: room.name,
+          screenDiagonalIn: dir.screenDiagonalIn,
+          channelRole: dir.channelRole,
+        })
+        if (ok) placedAny = true
+      } else {
+        if (!includeInteriorFurniture && !spec.isFloorCovering) continue
+        const ok = addFurniture({
+          levelId,
+          kind: spec.kind,
+          x: px,
+          y: dir.yM ?? spec.defaultElevationM,
+          z: pz,
+          rotation: baseYaw,
+          roomName: room.name,
+          widthM: dir.widthM,
+          depthM: dir.depthM,
+          ignoreCollision: dir.ignoreCollision,
+        })
+        if (ok) placedAny = true
+      }
+    }
+    return placedAny
+  }
+
   const stageRoom = (room: FurnishingRoomAnalysis, idx: number) => {
     const levelId = room.levelId ?? targetLevelId
+    const plan = room.furnishingPlan
+    if (plan?.mode === 'skip') return
+
+    // Honor explicit blueprint / design-deck furnishing items before falling back to heuristic staging
+    if (plan?.items && plan.items.length > 0) {
+      for (let di = 0; di < plan.items.length; di++) {
+        placeBlueprintDirective(room, levelId, plan.items[di]!, 600 + idx * 31 + di * 13)
+      }
+      if (plan.mode === 'blueprint-only') return
+    }
+
     const cx = room.centroid[0]
     const cz = room.centroid[1]
-    const anchor = findBestSolidWallForRoom(room, anatomy.walls)
+    const rankedWalls = findRankedSolidWallsForRoom(room, anatomy.walls, plan?.preferredAnchorWall)
+    const anchor: SolidWallAnchor | null = rankedWalls[0] ?? null
     const inNx = anchor?.inwardNx ?? 0
     const inNz = anchor?.inwardNz ?? 1
     const wallYaw = anchor?.yawRad ?? 0
@@ -732,81 +858,206 @@ export function planFurnishingsAutoPopulate(
           })
         }
       }
+
+      // Open-concept Great Room: when large (>= 36 m²) and no dedicated dining room exists on this level,
+      // stage a secondary Dining table + chairs in the clear opposite end of the room.
+      const hasDedicatedDining = anatomy.rooms.some(
+        (other) => other.id !== room.id && other.levelId === levelId && other.kind === 'dining',
+      )
+      if (room.kind === 'living' && room.areaSqm >= 36 && !hasDedicatedDining && includeInteriorFurniture) {
+        const longSpanX = room.widthM >= room.depthM
+        const candCenters: Array<[number, number, number]> = longSpanX
+          ? [
+              [room.bounds.maxX - Math.min(2.1, room.widthM * 0.25), cz, Math.PI / 2],
+              [room.bounds.minX + Math.min(2.1, room.widthM * 0.25), cz, Math.PI / 2],
+            ]
+          : [
+              [cx, room.bounds.maxZ - Math.min(2.2, room.depthM * 0.24), 0],
+              [cx, room.bounds.minZ + Math.min(2.2, room.depthM * 0.24), 0],
+            ]
+        // Sort candidate quadrants farthest from the living sofa so dining & lounge stay clearly separated
+        candCenters.sort(
+          (a, b) => Math.hypot(b[0] - sofaX, b[1] - sofaZ) - Math.hypot(a[0] - sofaX, a[1] - sofaZ),
+        )
+        for (const [dx, dz, dYaw] of candCenters) {
+          if (!insideRoom(dx, dz) || Math.hypot(dx - sofaX, dz - sofaZ) < 2.6) continue
+          const tablePlaced = addFurniture({
+            levelId,
+            kind: 'dining-table-rect',
+            x: dx,
+            z: dz,
+            rotation: dYaw,
+            roomName: room.name,
+          })
+          if (tablePlaced) {
+            const cosD = Math.cos(dYaw)
+            const sinD = Math.sin(dYaw)
+            const chairOffsets: Array<[number, number, number]> = [
+              [-0.6, 0.78, Math.PI],
+              [0, 0.78, Math.PI],
+              [0.6, 0.78, Math.PI],
+              [-0.6, -0.78, 0],
+              [0, -0.78, 0],
+              [0.6, -0.78, 0],
+            ]
+            for (const [lx, lz, localYaw] of chairOffsets) {
+              const chX = dx + lx * cosD + lz * sinD
+              const chZ = dz - lx * sinD + lz * cosD
+              if (insideRoom(chX, chZ)) {
+                addFurniture({
+                  levelId,
+                  kind: 'dining-chair',
+                  x: chX,
+                  z: chZ,
+                  rotation: dYaw + localYaw,
+                  roomName: room.name,
+                  ignoreCollision: true,
+                })
+              }
+            }
+            break
+          }
+        }
+      }
       return
     }
 
     if (room.kind === 'bedroom') {
-      const bedKind = room.areaSqm >= 18 ? 'bed-king' : room.areaSqm >= 12 ? 'bed-queen' : 'bed-twin'
-      const bedSpec = getFurnishingSpec(bedKind)!
-      const bedDist = bedSpec.depthM / 2 + 0.14
-      const bedX = anchorX + inNx * bedDist
-      const bedZ = anchorZ + inNz * bedDist
+      const isPrimaryBed = /(master|primary)/i.test(room.name)
+      const preferredBedKind =
+        plan?.bedSize === 'king'
+          ? 'bed-king'
+          : plan?.bedSize === 'queen'
+            ? 'bed-queen'
+            : plan?.bedSize === 'twin'
+              ? 'bed-twin'
+              : plan?.bedSize === 'bunk'
+                ? 'bunk-bed'
+                : (isPrimaryBed && room.areaSqm >= 16) || room.areaSqm >= 24
+                  ? 'bed-king'
+                  : room.areaSqm >= 11.5
+                    ? 'bed-queen'
+                    : 'bed-twin'
+      const fallbackSizes: readonly string[] =
+        preferredBedKind === 'bed-king'
+          ? ['bed-king', 'bed-queen', 'bed-twin']
+          : preferredBedKind === 'bed-queen'
+            ? ['bed-queen', 'bed-twin']
+            : [preferredBedKind]
 
-      if (includeRugsAndDecor && insideRoom(bedX, bedZ)) {
+      const bedRankedWalls = findRankedSolidWallsForRoom(room, anatomy.walls, plan?.preferredAnchorWall, {
+        allowWindows: true,
+      })
+      const wallCandidates: Array<{
+        midX: number
+        midZ: number
+        inwardNx: number
+        inwardNz: number
+        yawRad: number
+      }> =
+        bedRankedWalls.length > 0
+          ? bedRankedWalls
+          : [{ midX: anchorX, midZ: anchorZ, inwardNx: inNx, inwardNz: inNz, yawRad: wallYaw }]
+
+      let placedBedWall: (typeof wallCandidates)[number] | null = null
+      let placedBedSpec = getFurnishingSpec(preferredBedKind)!
+      let placedBedX = cx
+      let placedBedZ = cz
+
+      if (includeInteriorFurniture) {
+        outerBedSearch: for (const sizeKind of fallbackSizes) {
+          const bSpec = getFurnishingSpec(sizeKind)
+          if (!bSpec) continue
+          const bDist = bSpec.depthM / 2 + 0.14
+          for (const cand of wallCandidates) {
+            const bx = cand.midX + cand.inwardNx * bDist
+            const bz = cand.midZ + cand.inwardNz * bDist
+            if (!insideRoom(bx, bz)) continue
+            if (
+              addFurniture({
+                levelId,
+                kind: sizeKind,
+                x: bx,
+                z: bz,
+                rotation: cand.yawRad,
+                roomName: room.name,
+              })
+            ) {
+              placedBedWall = cand
+              placedBedSpec = bSpec
+              placedBedX = bx
+              placedBedZ = bz
+              break outerBedSearch
+            }
+          }
+        }
+      }
+
+      if (!placedBedWall) return
+
+      const bNx = placedBedWall.inwardNx
+      const bNz = placedBedWall.inwardNz
+      const bYaw = placedBedWall.yawRad
+      const bFaceYaw = Math.atan2(-bNx, -bNz)
+      const bTangX = -bNz
+      const bTangZ = bNx
+
+      if (includeRugsAndDecor && insideRoom(placedBedX, placedBedZ)) {
         addFurniture({
           levelId,
           kind: 'area-rug-rect',
-          x: bedX + inNx * 0.35,
-          z: bedZ + inNz * 0.35,
-          rotation: wallYaw,
+          x: placedBedX + bNx * 0.35,
+          z: placedBedZ + bNz * 0.35,
+          rotation: bYaw,
           roomName: room.name,
           widthM: Math.max(0.8, Math.min(2.74, room.widthM * 0.72)),
           depthM: Math.max(0.8, Math.min(2.13, room.depthM * 0.62)),
         })
       }
-      if (includeInteriorFurniture && insideRoom(bedX, bedZ)) {
-        addFurniture({
-          levelId,
-          kind: bedKind,
-          x: bedX,
-          z: bedZ,
-          rotation: wallYaw,
-          roomName: room.name,
-        })
-        const nsOffset = bedSpec.widthM / 2 + 0.42
-        const nsDist = 0.34
-        for (const side of [-1, 1] as const) {
-          const nxPos = anchorX + inNx * nsDist + tangX * nsOffset * side
-          const nzPos = anchorZ + inNz * nsDist + tangZ * nsOffset * side
-          if (insideRoom(nxPos, nzPos)) {
-            const nightstandPlaced = addFurniture({
-              levelId,
-              kind: 'nightstand',
-              x: nxPos,
-              z: nzPos,
-              rotation: wallYaw,
-              roomName: room.name,
-            })
-            if (nightstandPlaced && includeRugsAndDecor) {
-              addFurniture({
-                levelId,
-                kind: 'table-lamp',
-                x: nxPos,
-                y: 0.58,
-                z: nzPos,
-                rotation: wallYaw,
-                roomName: room.name,
-              })
-            }
-          }
-        }
-        // Dresser opposite or adjacent if space allows
-        const dresserX = bedX + inNx * 2.15
-        const dresserZ = bedZ + inNz * 2.15
-        if (insideRoom(dresserX, dresserZ)) {
-          addFurniture({
+
+      const nsOffset = placedBedSpec.widthM / 2 + 0.42
+      const nsDist = 0.34
+      for (const side of [-1, 1] as const) {
+        const nxPos = placedBedWall.midX + bNx * nsDist + bTangX * nsOffset * side
+        const nzPos = placedBedWall.midZ + bNz * nsDist + bTangZ * nsOffset * side
+        if (insideRoom(nxPos, nzPos)) {
+          const nightstandPlaced = addFurniture({
             levelId,
-            kind: 'dresser-6drawer',
-            x: dresserX,
-            z: dresserZ,
-            rotation: faceWallYaw,
+            kind: 'nightstand',
+            x: nxPos,
+            z: nzPos,
+            rotation: bYaw,
             roomName: room.name,
           })
+          if (nightstandPlaced && includeRugsAndDecor) {
+            addFurniture({
+              levelId,
+              kind: 'table-lamp',
+              x: nxPos,
+              y: 0.58,
+              z: nzPos,
+              rotation: bYaw,
+              roomName: room.name,
+            })
+          }
         }
       }
+      // Dresser opposite or adjacent if space allows
+      const dresserX = placedBedX + bNx * 2.15
+      const dresserZ = placedBedZ + bNz * 2.15
+      if (insideRoom(dresserX, dresserZ)) {
+        addFurniture({
+          levelId,
+          kind: 'dresser-6drawer',
+          x: dresserX,
+          z: dresserZ,
+          rotation: bFaceYaw,
+          roomName: room.name,
+        })
+      }
       if (includeHouseplants) {
-        const px = bedX + tangX * (bedSpec.widthM / 2 + 1.05)
-        const pz = bedZ + tangZ * (bedSpec.widthM / 2 + 1.05)
+        const px = placedBedX + bTangX * (placedBedSpec.widthM / 2 + 1.05)
+        const pz = placedBedZ + bTangZ * (placedBedSpec.widthM / 2 + 1.05)
         if (insideRoom(px, pz)) {
           addPlant({
             levelId,
@@ -817,6 +1068,38 @@ export function planFurnishingsAutoPopulate(
             isOutdoor: false,
             seed: 207 + idx * 13,
           })
+        }
+      }
+      return
+    }
+
+    if (room.kind === 'closet') {
+      // Walk-in closets / pantries are NEVER furnished as bedrooms; large walk-in closets (>= 7.5 m²)
+      // may receive a dressing bench or floor mirror if clear of doors & walls.
+      if (includeInteriorFurniture && room.areaSqm >= 7.5 && Math.min(room.widthM, room.depthM) >= 2.0) {
+        if (insideRoom(cx, cz)) {
+          addFurniture({
+            levelId,
+            kind: 'bench-entryway',
+            x: cx,
+            z: cz,
+            rotation: wallYaw,
+            roomName: room.name,
+          })
+        }
+        if (includeRugsAndDecor && anchor) {
+          const mx = anchor.midX + anchor.inwardNx * 0.22
+          const mz = anchor.midZ + anchor.inwardNz * 0.22
+          if (insideRoom(mx, mz)) {
+            addFurniture({
+              levelId,
+              kind: 'floor-mirror',
+              x: mx,
+              z: mz,
+              rotation: anchor.yawRad,
+              roomName: room.name,
+            })
+          }
         }
       }
       return
