@@ -101,10 +101,20 @@ function buildPlanterPot(
 }
 
 export function buildPlantCad(params: PlantCadParams): Group {
-  const g = buildPlantCadInternal(params)
+  const safeHeightM = Number.isFinite(params.heightM) ? Math.min(30, Math.max(0.2, params.heightM)) : 1.2
+  const safeCanopyRadiusM = Number.isFinite(params.canopyRadiusM)
+    ? Math.min(15, Math.max(0.12, params.canopyRadiusM))
+    : 0.5
+  const safeSeed = typeof params.seed === 'number' && Number.isFinite(params.seed) ? Math.trunc(params.seed) : 42
+  const g = buildPlantCadInternal({
+    ...params,
+    heightM: safeHeightM,
+    canopyRadiusM: safeCanopyRadiusM,
+    seed: safeSeed,
+  })
   // Ground organic foliage/blades cleanly on y = 0 so no bush/grass lobe sinks beneath the floor plane
   const box = new Box3().setFromObject(g)
-  if (!box.isEmpty() && box.min.y < 0) {
+  if (!box.isEmpty() && Number.isFinite(box.min.y) && box.min.y < 0) {
     const lift = -box.min.y
     for (const child of g.children) {
       child.position.y += lift
@@ -117,9 +127,10 @@ function buildPlantCadInternal(params: PlantCadParams): Group {
   const pool = createFurnishingsMaterialPool()
   const rand = mulberry32(params.seed ?? 42)
   const season: PlantSeason = params.season ?? 'summer'
-  const scale = PLANT_MATURITY_SCALE[params.maturity ?? 'mature'] ?? 1.0
-  const h = Math.max(0.25, params.heightM * scale)
-  const r = Math.max(0.15, params.canopyRadiusM * scale)
+  const rawScale = PLANT_MATURITY_SCALE[params.maturity ?? 'mature']
+  const scale = typeof rawScale === 'number' && Number.isFinite(rawScale) ? rawScale : 1.0
+  const h = Math.min(40, Math.max(0.25, params.heightM * scale))
+  const r = Math.min(20, Math.max(0.15, params.canopyRadiusM * scale))
   const potStyle: PotStyle = params.potStyle ?? 'none'
 
   const g = new Group()

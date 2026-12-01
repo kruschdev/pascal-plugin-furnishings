@@ -10,15 +10,21 @@
 
 import {
   extractNodeYawRad,
-  orientedPrismIntersectsAabb3,
   type OrientedPrismY,
 } from '@kruschdev/pascal-mep-kernel'
-import { belongsToLevel, pointInPolygon2D, resolveNodeLevelId } from '@kruschdev/pascal-mep-kernel/anatomy'
+import {
+  belongsToLevel,
+  compileBuildingAnatomy,
+  isPointEnclosedByWalls,
+  pointInPolygon2D,
+  resolveNodeLevelId,
+} from '@kruschdev/pascal-mep-kernel/anatomy'
 import { buildFurnishingElectricalDemand, deriveDisplayDimensionsM, getFurnishingSpec } from './catalog'
 import {
   type FurnishingRoomAnalysis,
   type SolidWallAnchor,
   createFurnishingPrismY,
+  expandOpeningPrism,
   extractBuildingFurnishingsAnatomy,
   findContainingRoom,
   findRankedSolidWallsForRoom,
@@ -203,9 +209,9 @@ export function planFurnishingsAutoPopulate(
                   : fk === 'kitchen-sink' || fk === 'dishwasher' || fk === 'clothes-washer' || fk === 'laundry-sink'
                     ? [0.72, 0.66, 0.88]
                     : [0.75, 0.75, 0.9]
-        const fw = typeof n.widthM === 'number' && Number.isFinite(n.widthM) ? n.widthM : defW
-        const fd = typeof n.depthM === 'number' && Number.isFinite(n.depthM) ? n.depthM : defD
-        const fh = typeof n.heightM === 'number' && Number.isFinite(n.heightM) ? n.heightM : defH
+        const fw = Math.max(0.01, typeof n.widthM === 'number' && Number.isFinite(n.widthM) ? n.widthM : defW)
+        const fd = Math.max(0.01, typeof n.depthM === 'number' && Number.isFinite(n.depthM) ? n.depthM : defD)
+        const fh = Math.max(0.01, typeof n.heightM === 'number' && Number.isFinite(n.heightM) ? n.heightM : defH)
         const lv = resolveNodeLevelId(nodes, n) ?? targetLevelId
         placedPrisms.push({
           levelId: lv,
@@ -247,14 +253,17 @@ export function planFurnishingsAutoPopulate(
       const ms = String(n.mountStyle ?? spec?.defaultMountStyle ?? 'stand')
       if (!(ny === 0 && (ms === 'floor' || ms === 'stand'))) continue
     }
-    let nw = typeof n.widthM === 'number' && Number.isFinite(n.widthM) ? n.widthM : (spec?.widthM ?? 0.8)
-    let nd = typeof n.depthM === 'number' && Number.isFinite(n.depthM) ? n.depthM : (spec?.depthM ?? 0.8)
-    let nh = typeof n.heightM === 'number' && Number.isFinite(n.heightM) ? n.heightM : (spec?.heightM ?? 0.8)
+    let nw = Math.max(0.01, typeof n.widthM === 'number' && Number.isFinite(n.widthM) ? n.widthM : (spec?.widthM ?? 0.8))
+    let nd = Math.max(0.01, typeof n.depthM === 'number' && Number.isFinite(n.depthM) ? n.depthM : (spec?.depthM ?? 0.8))
+    let nh = Math.max(0.01, typeof n.heightM === 'number' && Number.isFinite(n.heightM) ? n.heightM : (spec?.heightM ?? 0.8))
     if (n.type === 'furnishings:electronics' && typeof n.screenDiagonalIn === 'number') {
       const derived = deriveDisplayDimensionsM(kind, n.screenDiagonalIn)
-      if (derived) {
-        nw = derived.widthM
-        nh = derived.heightM
+      const usesCatalogDefaults =
+        (n.widthM === undefined || n.widthM === spec?.widthM) &&
+        (n.heightM === undefined || n.heightM === spec?.heightM)
+      if (derived && usesCatalogDefaults) {
+        nw = Math.max(0.01, derived.widthM)
+        nh = Math.max(0.01, derived.heightM)
       }
     }
     if (isFloorHvacGrate) {
@@ -263,11 +272,16 @@ export function planFurnishingsAutoPopulate(
     if (n.type === 'furnishings:plant') {
       const matKey = String(n.maturity ?? 'mature') as PlantMaturity
       const scale = PLANT_MATURITY_SCALE[matKey] ?? 1.0
-      const canopyR = typeof n.canopyRadiusM === 'number' && Number.isFinite(n.canopyRadiusM) ? n.canopyRadiusM : (spec?.widthM ?? 1.0) / 2
-      nw = canopyR * 2 * scale
+      const canopyR = Math.max(
+        0.01,
+        typeof n.canopyRadiusM === 'number' && Number.isFinite(n.canopyRadiusM)
+          ? n.canopyRadiusM
+          : (spec?.widthM ?? 1.0) / 2,
+      )
+      nw = Math.max(0.01, canopyR * 2 * scale)
       const isLinear = kind === 'bush-hedge-row' || kind === 'plant-succulent-trough'
-      nd = isLinear ? (spec?.depthM ?? 0.5) * scale : canopyR * 2 * scale
-      nh = nh * scale
+      nd = Math.max(0.01, isLinear ? (spec?.depthM ?? 0.5) * scale : canopyR * 2 * scale)
+      nh = Math.max(0.01, nh * scale)
     }
     const lv = resolveNodeLevelId(nodes, n) ?? targetLevelId
     const seededPrism = createFurnishingPrismY({
@@ -289,9 +303,13 @@ export function planFurnishingsAutoPopulate(
   const isDoorBlockedPoint = (levelId: string, x: number, z: number, padM = 0.65): boolean => {
     for (const dp of anatomy.doorPrisms) {
       if (dp.levelId !== levelId) continue
-      const dx = Math.max(dp.aabb.minX - x, 0, x - dp.aabb.maxX)
-      const dz = Math.max(dp.aabb.minZ - z, 0, z - dp.aabb.maxZ)
-      if (Math.hypot(dx, dz) < padM) return true
+      const dx = x - dp.centerX
+      const dz = z - dp.centerZ
+      const lx = dx * dp.cos + dz * dp.sin
+      const lz = -dx * dp.sin + dz * dp.cos
+      const clx = Math.max(dp.lxMin - lx, 0, lx - dp.lxMax)
+      const clz = Math.max(dp.lzMin - lz, 0, lz - dp.lzMax)
+      if (Math.hypot(clx, clz) < padM) return true
     }
     return false
   }
@@ -299,15 +317,8 @@ export function planFurnishingsAutoPopulate(
   const prismHitsDoorSwing = (levelId: string, prism: OrientedPrismY, marginM = 0.48): boolean => {
     for (const dp of anatomy.doorPrisms) {
       if (dp.levelId !== levelId) continue
-      const expanded = {
-        minX: dp.aabb.minX - marginM,
-        maxX: dp.aabb.maxX + marginM,
-        minY: dp.aabb.minY,
-        maxY: dp.aabb.maxY,
-        minZ: dp.aabb.minZ - marginM,
-        maxZ: dp.aabb.maxZ + marginM,
-      }
-      if (orientedPrismIntersectsAabb3(prism, expanded)) return true
+      const expanded = expandOpeningPrism(dp, marginM, marginM)
+      if (orientedPrismsIntersect(prism, expanded)) return true
     }
     return false
   }
@@ -315,19 +326,8 @@ export function planFurnishingsAutoPopulate(
   const prismHitsWindowOpening = (levelId: string, prism: OrientedPrismY): boolean => {
     for (const wp of anatomy.windowPrisms) {
       if (wp.levelId !== levelId) continue
-      const spanX = wp.aabb.maxX - wp.aabb.minX
-      const spanZ = wp.aabb.maxZ - wp.aabb.minZ
-      const padX = spanX < spanZ ? 0.35 : 0.04
-      const padZ = spanZ < spanX ? 0.35 : 0.04
-      const expanded = {
-        minX: wp.aabb.minX - padX,
-        maxX: wp.aabb.maxX + padX,
-        minY: wp.aabb.minY,
-        maxY: wp.aabb.maxY,
-        minZ: wp.aabb.minZ - padZ,
-        maxZ: wp.aabb.maxZ + padZ,
-      }
-      if (orientedPrismIntersectsAabb3(prism, expanded)) return true
+      const expanded = expandOpeningPrism(wp, 0.04, 0.35)
+      if (orientedPrismsIntersect(prism, expanded)) return true
     }
     return false
   }
@@ -347,9 +347,9 @@ export function planFurnishingsAutoPopulate(
   }): boolean => {
     const spec = getFurnishingSpec(params.kind)
     if (!spec) return false
-    const fw = round3(params.widthM ?? spec.widthM)
-    const fd = round3(params.depthM ?? spec.depthM)
-    const fh = round3(params.heightM ?? spec.heightM)
+    const fw = round3(Math.max(0.01, typeof params.widthM === 'number' && Number.isFinite(params.widthM) ? params.widthM : spec.widthM))
+    const fd = round3(Math.max(0.01, typeof params.depthM === 'number' && Number.isFinite(params.depthM) ? params.depthM : spec.depthM))
+    const fh = round3(Math.max(0.01, typeof params.heightM === 'number' && Number.isFinite(params.heightM) ? params.heightM : spec.heightM))
     const fy = round3(params.y ?? spec.defaultElevationM)
     const isSolidFloor = !spec.isFloorCovering && !spec.isDeskTopItem && !spec.isWallMounted && !spec.isCeilingMounted
     const checksWindow =
@@ -429,6 +429,7 @@ export function planFurnishingsAutoPopulate(
     screenDiagonalIn?: number
     channelRole?: string
     screenState?: 'ambient' | 'cinema' | 'code' | 'off'
+    ignoreCollision?: boolean
   }): boolean => {
     const spec = getFurnishingSpec(params.kind)
     if (!spec) return false
@@ -436,9 +437,9 @@ export function planFurnishingsAutoPopulate(
     const mountStyle = spec.defaultMountStyle ?? 'stand'
     const resolvedScreenDiagonalIn = params.screenDiagonalIn ?? spec.defaultScreenDiagonalIn
     const derivedDims = deriveDisplayDimensionsM(spec.kind, resolvedScreenDiagonalIn)
-    const ew = derivedDims?.widthM ?? spec.widthM
-    const ed = spec.depthM
-    const eh = derivedDims?.heightM ?? spec.heightM
+    const ew = round3(Math.max(0.01, derivedDims?.widthM ?? spec.widthM))
+    const ed = round3(Math.max(0.01, spec.depthM))
+    const eh = round3(Math.max(0.01, derivedDims?.heightM ?? spec.heightM))
     const isFloorStanding = ey === 0 && (mountStyle === 'floor' || mountStyle === 'stand')
     const isWallMount = Boolean(spec.isWallMounted || mountStyle === 'wall-mount')
     if (isFloorStanding || isWallMount) {
@@ -453,13 +454,13 @@ export function planFurnishingsAutoPopulate(
       })
       if (prismHitsDoorSwing(params.levelId, candidatePrism)) return false
       if (isWallMount && prismHitsWindowOpening(params.levelId, candidatePrism)) return false
-      if (isFloorStanding) {
+      if (isFloorStanding && !params.ignoreCollision) {
         for (const placed of placedPrisms) {
           if (placed.levelId !== params.levelId) continue
           if (orientedPrismsIntersect(placed.prism, candidatePrism)) return false
         }
         placedPrisms.push({ levelId: params.levelId, prism: candidatePrism })
-      } else if (isWallMount) {
+      } else if (isWallMount && !params.ignoreCollision) {
         for (const placed of placedWallPrisms) {
           if (placed.levelId !== params.levelId) continue
           if (orientedPrismsIntersect(placed.prism, candidatePrism)) return false
@@ -510,23 +511,27 @@ export function planFurnishingsAutoPopulate(
     zoneName: string
     isOutdoor: boolean
     registerCollision?: boolean
+    ignoreCollision?: boolean
     maturity?: 'sapling' | 'juvenile' | 'mature' | 'specimen'
     seed: number
   }): boolean => {
     const spec = getFurnishingSpec(params.kind)
     if (!spec) return false
     const rot = params.rotation ?? 0
+    const pw = Math.max(0.01, spec.widthM)
+    const pd = Math.max(0.01, spec.depthM)
+    const ph = Math.max(0.01, spec.heightM)
     const plantPrism = createFurnishingPrismY({
       centerX: params.x,
       centerZ: params.z,
       yawRad: rot,
-      widthM: spec.widthM,
-      depthM: spec.depthM,
+      widthM: pw,
+      depthM: pd,
       yMin: 0,
-      yMax: spec.heightM,
+      yMax: ph,
     })
     if (prismHitsDoorSwing(params.levelId, plantPrism)) return false
-    if (!params.isOutdoor || params.registerCollision) {
+    if ((!params.isOutdoor || params.registerCollision) && !params.ignoreCollision) {
       for (const placed of placedPrisms) {
         if (placed.levelId !== params.levelId) continue
         if (orientedPrismsIntersect(placed.prism, plantPrism)) return false
@@ -554,8 +559,8 @@ export function planFurnishingsAutoPopulate(
         maturity: params.maturity ?? 'mature',
         season,
         potStyle: spec.defaultPlacement === 'in-ground' ? 'none' : (spec.defaultPotStyle ?? palette.potStyle),
-        heightM: spec.heightM,
-        canopyRadiusM: round3(spec.widthM / 2),
+        heightM: round3(ph),
+        canopyRadiusM: round3(Math.max(0.01, pw / 2)),
         seed: params.seed,
         quantity: 1,
         notes: '',
@@ -574,8 +579,8 @@ export function planFurnishingsAutoPopulate(
     if (!spec) return false
     const insideRoom = (x: number, z: number): boolean => pointInPolygon2D(x, z, room.polygon)
     const count = Math.max(1, Math.min(12, Math.floor(dir.count ?? 1)))
-    const effWidthM = typeof dir.widthM === 'number' && Number.isFinite(dir.widthM) ? dir.widthM : spec.widthM
-    const effDepthM = typeof dir.depthM === 'number' && Number.isFinite(dir.depthM) ? dir.depthM : spec.depthM
+    const effWidthM = Math.max(0.01, typeof dir.widthM === 'number' && Number.isFinite(dir.widthM) ? dir.widthM : spec.widthM)
+    const effDepthM = Math.max(0.01, typeof dir.depthM === 'number' && Number.isFinite(dir.depthM) ? dir.depthM : spec.depthM)
     const spacing = dir.spacingM ?? effWidthM + 0.18
 
     let baseX = room.centroid[0]
@@ -607,7 +612,7 @@ export function planFurnishingsAutoPopulate(
       const shift = count === 1 ? 0 : (k - (count - 1) / 2) * spacing
       const px = baseX + tangX * shift
       const pz = baseZ + tangZ * shift
-      if (!room.isOutdoor && !insideRoom(px, pz)) continue
+      if (room.polygon.length >= 3 && !insideRoom(px, pz)) continue
       if (spec.nodeType === 'furnishings:plant') {
         if (room.isOutdoor ? !includeExteriorLandscaping : !includeHouseplants) continue
         const ok = addPlant({
@@ -619,6 +624,7 @@ export function planFurnishingsAutoPopulate(
           zoneName: room.name,
           isOutdoor: room.isOutdoor,
           registerCollision: true,
+          ignoreCollision: dir.ignoreCollision,
           seed: seedBase + k * 7,
         })
         if (ok) placedAny = true
@@ -634,6 +640,7 @@ export function planFurnishingsAutoPopulate(
           roomName: room.name,
           screenDiagonalIn: dir.screenDiagonalIn,
           channelRole: dir.channelRole,
+          ignoreCollision: dir.ignoreCollision,
         })
         if (ok) placedAny = true
       } else {
@@ -1358,17 +1365,33 @@ export function planFurnishingsAutoPopulate(
     const spanZ = Math.max(4, b.maxZ - b.minZ)
     const centerZ = (b.minZ + b.maxZ) / 2
 
-    // Foundation bushes along front/south (maxZ + 0.95m) avoiding doors & protruding rooms/patios
+    const exteriorCanonicalWalls = compileBuildingAnatomy(nodes).getWalls(exteriorLevelId)
+    const exteriorLevelWallAnalyses = anatomy.walls.filter((w) => !w.levelId || w.levelId === exteriorLevelId)
+    const exteriorWallAnalyses = exteriorLevelWallAnalyses.length > 0 ? exteriorLevelWallAnalyses : anatomy.walls
+
+    const canPlaceExteriorLandscape = (x: number, z: number, kind: string): boolean => {
+      if (findContainingRoom(x, z, anatomy.rooms)) return false
+      if (exteriorCanonicalWalls.length > 0 && isPointEnclosedByWalls(x, z, exteriorCanonicalWalls)) return false
+      const spec = getFurnishingSpec(kind)
+      const minClear = spec?.minFoundationClearanceM ?? 0
+      if (minClear > 0 && exteriorWallAnalyses.length > 0) {
+        if (minDistanceToExteriorWallM(x, z, exteriorWallAnalyses) < minClear) return false
+      }
+      return true
+    }
+
+    // Foundation bushes along front/south (maxZ + 1.05m) avoiding doors, detached buildings & foundation keepouts
     const bushStep = 2.1
     const bushCount = Math.min(8, Math.max(2, Math.floor(spanX / bushStep)))
     for (let i = 0; i < bushCount; i++) {
       const bx = b.minX + 0.9 + ((spanX - 1.8) * i) / Math.max(1, bushCount - 1)
       const bz = b.maxZ + 1.05
+      const bushKind = i % 2 === 0 ? 'bush-boxwood-round' : 'bush-flowering-hydrangea'
       if (isDoorBlockedPoint(exteriorLevelId, bx, bz, 1.35)) continue
-      if (findContainingRoom(bx, bz, anatomy.rooms)) continue
+      if (!canPlaceExteriorLandscape(bx, bz, bushKind)) continue
       addPlant({
         levelId: exteriorLevelId,
-        kind: i % 2 === 0 ? 'bush-boxwood-round' : 'bush-flowering-hydrangea',
+        kind: bushKind,
         x: bx,
         z: bz,
         zoneName: 'Front Foundation Bed',
@@ -1378,12 +1401,12 @@ export function planFurnishingsAutoPopulate(
       })
     }
 
-    // Privacy hedge row along rear/north boundary (minZ - 2.4m)
+    // Privacy hedge row along rear/north boundary (minZ - 2.5m)
     const hedgeCount = Math.min(5, Math.max(2, Math.floor(spanX / 2.6)))
     for (let i = 0; i < hedgeCount; i++) {
       const hx = b.minX + 1.2 + ((spanX - 2.4) * i) / Math.max(1, hedgeCount - 1)
       const hz = b.minZ - 2.5
-      if (findContainingRoom(hx, hz, anatomy.rooms)) continue
+      if (!canPlaceExteriorLandscape(hx, hz, 'bush-hedge-row')) continue
       addPlant({
         levelId: exteriorLevelId,
         kind: 'bush-hedge-row',
@@ -1397,7 +1420,7 @@ export function planFurnishingsAutoPopulate(
       })
     }
 
-    // Shade & ornamental trees positioned safely outside foundation clearance (>= 3.4m for large trees)
+    // Shade & ornamental trees positioned safely outside foundation clearance (>= minFoundationClearanceM)
     const treeCandidates: Array<{ kind: string; x: number; z: number; zone: string; seed: number }> = [
       { kind: 'tree-oak-deciduous', x: b.minX - 4.2, z: b.maxZ + 3.8, zone: 'Front Yard', seed: 901 },
       { kind: 'tree-maple-japanese', x: b.maxX + 2.4, z: b.maxZ + 2.6, zone: 'Front Accent', seed: 907 },
@@ -1406,28 +1429,23 @@ export function planFurnishingsAutoPopulate(
       { kind: 'tree-oak-deciduous', x: b.maxX + 4.4, z: b.minZ - 4.0, zone: 'Backyard Shade', seed: 941 },
     ]
     for (const tc of treeCandidates) {
-      if (findContainingRoom(tc.x, tc.z, anatomy.rooms)) continue
-      const spec = getFurnishingSpec(tc.kind)
-      const minClear = spec?.minFoundationClearanceM ?? 3.0
-      const dist = anatomy.walls.length > 0 ? minDistanceToExteriorWallM(tc.x, tc.z, anatomy.walls) : minClear + 1
-      if (dist >= minClear - 0.05) {
-        addPlant({
-          levelId: exteriorLevelId,
-          kind: tc.kind,
-          x: tc.x,
-          z: tc.z,
-          zoneName: tc.zone,
-          isOutdoor: true,
-          maturity: 'mature',
-          seed: tc.seed,
-        })
-      }
+      if (!canPlaceExteriorLandscape(tc.x, tc.z, tc.kind)) continue
+      addPlant({
+        levelId: exteriorLevelId,
+        kind: tc.kind,
+        x: tc.x,
+        z: tc.z,
+        zoneName: tc.zone,
+        isOutdoor: true,
+        maturity: 'mature',
+        seed: tc.seed,
+      })
     }
 
     // Ornamental grasses flanking side yard
     const grassX = b.minX - 1.25
     const grassZ = centerZ
-    if (spanZ >= 4 && !findContainingRoom(grassX, grassZ, anatomy.rooms)) {
+    if (spanZ >= 4 && canPlaceExteriorLandscape(grassX, grassZ, 'plant-ornamental-grass')) {
       addPlant({
         levelId: exteriorLevelId,
         kind: 'plant-ornamental-grass',

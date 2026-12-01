@@ -338,33 +338,52 @@ export function extractBuildingFurnishingsAnatomy(
       }
     }
 
-    if (rooms.filter((r) => r.levelId === levelId).length === 0) {
-      for (const baseRoom of fp.roomPolygons) {
-        if (seenRoomIds.has(baseRoom.id)) continue
-        const bounds = polygonBounds2D(baseRoom.polygon)
-        if (!bounds) continue
-        const { areaSqM, centroid } = polygonAreaAndCentroid(baseRoom.polygon)
-        if (areaSqM < 1.0) continue
-        const srcNode = nodes[baseRoom.id]
-        const name =
-          (typeof srcNode?.name === 'string' && srcNode.name.trim()) ||
-          `Level Space ${rooms.length + 1}`
-        const kind = classifyRoomStagingKind(name, typeof srcNode?.category === 'string' ? srcNode.category : undefined)
-        rooms.push({
-          id: baseRoom.id,
-          levelId,
-          name,
-          kind: kind === 'general' && areaSqM >= 14 ? 'living' : kind,
-          polygon: baseRoom.polygon,
-          centroid: [round3(centroid[0]), round3(centroid[1])],
-          bounds,
-          widthM: round3(bounds.maxX - bounds.minX),
-          depthM: round3(bounds.maxZ - bounds.minZ),
-          areaSqm: round2(areaSqM),
-          areaSqft: round2(areaSqM * SQM_TO_SQFT),
-          isOutdoor: kind === 'patio' || kind === 'yard',
-        })
+    for (const baseRoom of fp.roomPolygons) {
+      if (seenRoomIds.has(baseRoom.id)) continue
+      const bounds = polygonBounds2D(baseRoom.polygon)
+      if (!bounds) continue
+      const { areaSqM, centroid } = polygonAreaAndCentroid(baseRoom.polygon)
+      if (areaSqM < 1.0) continue
+      const alreadyCovered = rooms.some(
+        (r) => r.levelId === levelId && pointInPolygon2D(centroid[0], centroid[1], r.polygon),
+      )
+      if (alreadyCovered) continue
+      const srcNode = nodes[baseRoom.id]
+      const furnishingPlan = extractFurnishingPlan(srcNode)
+      const name =
+        (typeof srcNode?.name === 'string' && srcNode.name.trim()) ||
+        `Level Space ${rooms.length + 1}`
+      const nameKind = classifyRoomStagingKind(
+        name,
+        typeof srcNode?.category === 'string' ? srcNode.category : undefined,
+      )
+      const fixtureKind = inferRoomKindFromFixtures({ levelId, polygon: baseRoom.polygon }, nodes)
+      let kind: RoomStagingKind = furnishingPlan?.roomKind ?? nameKind
+      if (!furnishingPlan?.roomKind && fixtureKind) {
+        if (fixtureKind === 'bathroom' || fixtureKind === 'laundry') {
+          kind = fixtureKind
+        } else if (fixtureKind === 'kitchen' && (kind === 'general' || kind === 'bedroom')) {
+          kind = 'kitchen'
+        }
+      } else if (!furnishingPlan?.roomKind && kind === 'general' && areaSqM >= 14) {
+        kind = 'living'
       }
+      seenRoomIds.add(baseRoom.id)
+      rooms.push({
+        id: baseRoom.id,
+        levelId,
+        name,
+        kind,
+        polygon: baseRoom.polygon,
+        centroid: [round3(centroid[0]), round3(centroid[1])],
+        bounds,
+        widthM: round3(bounds.maxX - bounds.minX),
+        depthM: round3(bounds.maxZ - bounds.minZ),
+        areaSqm: round2(areaSqM),
+        areaSqft: round2(areaSqM * SQM_TO_SQFT),
+        isOutdoor: kind === 'patio' || kind === 'yard',
+        ...(furnishingPlan ? { furnishingPlan } : {}),
+      })
     }
 
     // Extract electrical receptacles for outlet proximity checks
@@ -625,6 +644,31 @@ export function createFurnishingPrismY(params: {
     lzMax: params.depthM / 2,
     yMin: params.yMin,
     yMax: params.yMax,
+  })
+}
+
+/**
+ * Expand a wall-aligned door or window `OrientedPrismY` along its exact wall tangent (`alongPadM`)
+ * and wall normal (`perpPadM`) axes, preserving diagonal wall orientation without AABB axis-swap bugs.
+ */
+export function expandOpeningPrism(
+  p: OrientedPrismY,
+  alongPadM: number,
+  perpPadM: number,
+): OrientedPrismY {
+  const along = Math.max(0, Number.isFinite(alongPadM) ? alongPadM : 0)
+  const perp = Math.max(0, Number.isFinite(perpPadM) ? perpPadM : 0)
+  return createOrientedPrismY({
+    centerX: p.centerX,
+    centerZ: p.centerZ,
+    cos: p.cos,
+    sin: p.sin,
+    lxMin: p.lxMin - along,
+    lxMax: p.lxMax + along,
+    lzMin: p.lzMin - perp,
+    lzMax: p.lzMax + perp,
+    yMin: p.yMin,
+    yMax: p.yMax,
   })
 }
 

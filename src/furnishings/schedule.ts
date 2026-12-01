@@ -121,11 +121,11 @@ function resolveAssemblySettings(
 } {
   for (const n of Object.values(nodes)) {
     if (n.type === 'furnishings:assembly') {
-      const tier = String(n.budgetTier ?? options.budgetTier ?? 'mid-tier')
+      const tier = String(options.budgetTier ?? n.budgetTier ?? 'mid-tier')
       return {
-        stylePreset: String(n.stylePreset ?? options.stylePreset ?? 'mid-century'),
+        stylePreset: String(options.stylePreset ?? n.stylePreset ?? 'mid-century'),
         budgetTier: tier === 'value' || tier === 'designer' ? tier : 'mid-tier',
-        season: String(n.season ?? options.season ?? 'summer'),
+        season: String(options.season ?? n.season ?? 'summer'),
       }
     }
   }
@@ -184,7 +184,7 @@ export function buildFurnishingsSchedule(
       const usesCatalogDefaults =
         (node.widthM === undefined || node.widthM === spec?.widthM) &&
         (node.heightM === undefined || node.heightM === spec?.heightM)
-      if (derived && (usesCatalogDefaults || node.screenDiagonalIn !== spec?.defaultScreenDiagonalIn)) {
+      if (derived && usesCatalogDefaults) {
         wM = derived.widthM
         hM = derived.heightM
       }

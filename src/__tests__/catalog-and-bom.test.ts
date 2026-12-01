@@ -10,7 +10,6 @@ import {
   getFurnishingSpec,
   getSwapCandidates,
   isSafeAssetBaseUrl,
-  isSafeHttpUrl,
   listFurnishingsByDomain,
   searchFurnishingsCatalog,
 } from '../furnishings'
@@ -75,8 +74,6 @@ describe('Furnishings Catalog, Non-Cabinetry Invariant & BOM', () => {
     expect(isSafeAssetBaseUrl('file:///etc/passwd')).toBe(false)
     expect(isSafeAssetBaseUrl('//evil.example.com/x.glb')).toBe(false)
     expect(isSafeAssetBaseUrl('/assets/../secrets.glb')).toBe(false)
-    expect(isSafeHttpUrl('https://example.com/spec')).toBe(true)
-    expect(isSafeHttpUrl('/relative/path')).toBe(false)
   })
 
   test('csvCell neutralizes formula injection payloads', () => {

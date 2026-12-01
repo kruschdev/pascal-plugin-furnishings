@@ -4,7 +4,7 @@
  * 2. `./cad` must bundle with ZERO imports from `react`, `react-dom`, `@pascal-app/editor`, or `next`.
  * 3. `./agent-tools` must bundle with ZERO imports from `three`, `react`, `@pascal-app/viewer`, or `@pascal-app/editor`.
  * 4. `./agent-operations` must bundle with ZERO imports from `three`, `react`, `@pascal-app/viewer`, or `@pascal-app/editor`.
- * 5. `./furnishings` must bundle with ZERO imports from `three`, `react`, `@pascal-app/*`, or `next`.
+ * 5. `./furnishings` must bundle with ZERO imports from `three`, `react`, `@pascal-app/*`, `next`, or `node:*`.
  * 6. Negative probe: `.` (root entry) MUST reach `@pascal-app/editor` so the gate cannot silently pass blind.
  */
 import { fileURLToPath } from 'node:url'
@@ -98,7 +98,7 @@ if (agentOperationsHits.length > 0) {
 
 const furnishingsHits = await checkForbidden(
   furnishingsEntry,
-  /^(three|react|react-dom|@pascal-app\/|next)(\/|$)/,
+  /^node:|^(three|react|react-dom|next)(\/|$)|^@pascal-app\//,
 )
 if (furnishingsHits.length > 0) {
   console.error(`./furnishings (${furnishingsEntry}) must remain pure framework-free TypeScript:`)

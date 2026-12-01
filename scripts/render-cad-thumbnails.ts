@@ -113,6 +113,13 @@ const html = `<!doctype html>
 
     const items = await (await fetch('/items.json')).json();
     const grid = document.getElementById('grid');
+    const esc = (s) =>
+      String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setSize(320, 240);
@@ -137,7 +144,7 @@ const html = `<!doctype html>
       fill.position.set(-3.0, 1.8, -2.2);
       scene.add(fill);
 
-      const gltf = await loader.loadAsync('/cad/' + item.id + '.glb');
+      const gltf = await loader.loadAsync('/cad/' + encodeURIComponent(item.id) + '.glb');
       const root = gltf.scene;
       root.traverse((obj) => {
         if (obj.isMesh) obj.frustumCulled = false;
@@ -186,7 +193,7 @@ const html = `<!doctype html>
       renderer.getContext().finish();
       const dataUrl = renderer.domElement.toDataURL('image/png');
 
-      await fetch('/save-thumb/' + item.id, {
+      await fetch('/save-thumb/' + encodeURIComponent(item.id), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ dataUrl, dimsMm }),
@@ -195,11 +202,11 @@ const html = `<!doctype html>
       const card = document.createElement('div');
       card.className = 'card';
       card.innerHTML =
-        '<img class="thumb" src="' + dataUrl + '" />' +
+        '<img class="thumb" src="' + esc(dataUrl) + '" />' +
         '<div class="meta">' +
-          '<div class="title">' + item.label + '</div>' +
-          '<div class="row"><span class="badge">' + item.domain + '</span><span>' + (item.glbBytes / 1024).toFixed(1) + ' KB</span></div>' +
-          '<div class="row"><span class="slug">' + item.id + '</span><span>' + dimsMm.join('×') + 'mm</span></div>' +
+          '<div class="title">' + esc(item.label) + '</div>' +
+          '<div class="row"><span class="badge">' + esc(item.domain) + '</span><span>' + (item.glbBytes / 1024).toFixed(1) + ' KB</span></div>' +
+          '<div class="row"><span class="slug">' + esc(item.id) + '</span><span>' + esc(dimsMm.join('×')) + 'mm</span></div>' +
         '</div>';
       grid.appendChild(card);
       rendered += 1;
@@ -219,6 +226,24 @@ const donePromise = new Promise<void>((r) => {
 let savedCount = 0
 const dimsById = new Map<string, [number, number, number]>()
 
+const threeRoot = path.resolve(rootDir, 'node_modules', 'three')
+const resolvedCadRoot = path.resolve(cadDir)
+const resolvedThumbsRoot = path.resolve(thumbsDir)
+const validCatalogIds = new Set(catalogItems.map((it) => it.id))
+
+function resolveWithin(baseDir: string, unsafeRel: string): string | null {
+  let decoded = unsafeRel
+  try {
+    decoded = decodeURIComponent(unsafeRel)
+  } catch {
+    return null
+  }
+  if (!decoded || decoded.includes('\0') || decoded.includes('\\')) return null
+  const full = path.resolve(baseDir, `.${path.sep}${decoded}`)
+  if (full === baseDir || !full.startsWith(baseDir + path.sep)) return null
+  return full
+}
+
 const server = Bun.serve({
   port: 0,
   hostname: '127.0.0.1',
@@ -234,7 +259,8 @@ const server = Bun.serve({
     }
     if (url.pathname.startsWith('/three/')) {
       const rel = url.pathname.slice('/three/'.length)
-      const full = path.join(rootDir, 'node_modules', 'three', rel)
+      const full = resolveWithin(threeRoot, rel)
+      if (!full) return new Response('Forbidden', { status: 403 })
       if (fs.existsSync(full)) {
         return new Response(Bun.file(full), {
           headers: { 'content-type': 'application/javascript; charset=utf-8' },
@@ -243,16 +269,22 @@ const server = Bun.serve({
     }
     if (url.pathname.startsWith('/cad/')) {
       const rel = url.pathname.slice('/cad/'.length)
-      const full = path.join(cadDir, rel)
+      const full = resolveWithin(resolvedCadRoot, rel)
+      if (!full) return new Response('Forbidden', { status: 403 })
       if (fs.existsSync(full)) {
         return new Response(Bun.file(full))
       }
     }
     if (url.pathname.startsWith('/save-thumb/') && req.method === 'POST') {
-      const id = url.pathname.slice('/save-thumb/'.length).replace(/[^a-z0-9-]/g, '')
+      const rawId = url.pathname.slice('/save-thumb/'.length)
+      const id = rawId.replace(/[^a-z0-9-]/g, '')
+      const thumbPath = resolveWithin(resolvedThumbsRoot, `${id}.png`)
+      if (!id || !validCatalogIds.has(id) || !thumbPath) {
+        return new Response('Invalid item id', { status: 400 })
+      }
       const payload = (await req.json()) as { dataUrl: string; dimsMm: [number, number, number] }
       const b64 = payload.dataUrl.replace(/^data:image\/png;base64,/, '')
-      fs.writeFileSync(path.join(thumbsDir, `${id}.png`), Buffer.from(b64, 'base64'))
+      fs.writeFileSync(thumbPath, Buffer.from(b64, 'base64'))
       dimsById.set(id, payload.dimsMm)
       savedCount += 1
       return new Response('ok')

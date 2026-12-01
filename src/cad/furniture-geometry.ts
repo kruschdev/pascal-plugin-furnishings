@@ -100,6 +100,12 @@ function addFourLegs(
 }
 
 export function buildFurnitureCad(params: FurnitureCadParams): Group {
+  const clampDim = (v: number, fallback: number, min: number, max: number): number =>
+    Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback
+  const w = clampDim(params.widthM, 0.8, 0.15, 20)
+  const d = clampDim(params.depthM, 0.8, 0.04, 20)
+  const h = clampDim(params.heightM, 0.8, 0.015, 10)
+
   const pool = createFurnishingsMaterialPool()
   // Lazy per-build getters so unused DataTextures / PBR materials are never allocated or leaked.
   const mats = {
@@ -112,9 +118,6 @@ export function buildFurnitureCad(params: FurnitureCadParams): Group {
 
   const g = new Group()
   g.name = `furnishing:${params.kind}`
-  const w = Math.max(0.15, params.widthM)
-  const d = Math.max(0.04, params.depthM)
-  const h = Math.max(0.015, params.heightM)
 
   switch (params.kind) {
     // =====================================================================

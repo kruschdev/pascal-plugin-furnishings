@@ -66,10 +66,13 @@ function getGlbLoader(): GLTFLoader {
 function disposeMaterial(mat: Material, disposedTextures: Set<Texture>): void {
   const rec = mat as unknown as Record<string, unknown>
   for (const key of MATERIAL_TEXTURE_KEYS) {
-    const tex = rec[key] as Texture | null | undefined
+    const tex = rec[key] as (Texture & { __furnishingsDisposed?: boolean }) | null | undefined
     if (tex && typeof tex.dispose === 'function' && !disposedTextures.has(tex)) {
       disposedTextures.add(tex)
-      tex.dispose()
+      if (!tex.__furnishingsDisposed) {
+        tex.__furnishingsDisposed = true
+        tex.dispose()
+      }
     }
   }
   mat.dispose()
@@ -96,28 +99,56 @@ export function disposeThreeSubtree(root: Object3D): void {
   })
 }
 
-function cloneMaterialWithTextures(mat: Material, clonedTextures: Map<Texture, Texture>): Material {
+type ClonedTextureEntry = {
+  texture: Texture & { __furnishingsDisposed?: boolean }
+  refs: Set<Material>
+}
+
+function cloneMaterialWithTextures(
+  mat: Material,
+  clonedTextures: Map<Texture, ClonedTextureEntry>,
+): Material {
   const cloned = mat.clone()
   const src = mat as unknown as Record<string, unknown>
   const dst = cloned as unknown as Record<string, unknown>
+  const usedEntries = new Set<ClonedTextureEntry>()
   for (const key of MATERIAL_TEXTURE_KEYS) {
     const tex = src[key] as Texture | null | undefined
     if (tex && typeof tex.clone === 'function') {
-      let clonedTex = clonedTextures.get(tex)
-      if (!clonedTex) {
-        clonedTex = tex.clone()
+      let entry = clonedTextures.get(tex)
+      if (!entry) {
+        const clonedTex = tex.clone() as Texture & { __furnishingsDisposed?: boolean }
         clonedTex.needsUpdate = true
-        clonedTextures.set(tex, clonedTex)
+        entry = { texture: clonedTex, refs: new Set<Material>() }
+        clonedTextures.set(tex, entry)
       }
-      dst[key] = clonedTex
+      entry.refs.add(cloned)
+      usedEntries.add(entry)
+      dst[key] = entry.texture
     }
+  }
+  if (usedEntries.size > 0) {
+    let handled = false
+    const onDispose = () => {
+      if (handled) return
+      handled = true
+      cloned.removeEventListener('dispose', onDispose)
+      for (const entry of usedEntries) {
+        entry.refs.delete(cloned)
+        if (entry.refs.size === 0 && !entry.texture.__furnishingsDisposed) {
+          entry.texture.__furnishingsDisposed = true
+          entry.texture.dispose()
+        }
+      }
+    }
+    cloned.addEventListener('dispose', onDispose)
   }
   return cloned
 }
 
-function cloneIsolatedTemplate(template: Group): Group {
+export function cloneIsolatedTemplate(template: Group): Group {
   const clone = template.clone(true)
-  const clonedTextures = new Map<Texture, Texture>()
+  const clonedTextures = new Map<Texture, ClonedTextureEntry>()
   clone.traverse((obj) => {
     const mesh = obj as Mesh
     if (!mesh.isMesh) return
@@ -131,15 +162,18 @@ function cloneIsolatedTemplate(template: Group): Group {
   return clone
 }
 
-function isAttachedToActiveHierarchy(obj: Object3D, originalRoot: Object3D): boolean {
+export function isAttachedToActiveHierarchy(obj: Object3D, originalRoot: Object3D): boolean {
+  if (originalRoot.parent === null) return false
   let cur: Object3D | null = obj
-  let depth = 0
-  while (cur.parent) {
+  let sawOriginalRoot = false
+  while (cur) {
+    if (cur === originalRoot) sawOriginalRoot = true
+    if (!cur.parent) {
+      return sawOriginalRoot && Boolean((cur as { isScene?: boolean }).isScene)
+    }
     cur = cur.parent
-    depth += 1
   }
-  if (depth === 0) return false
-  return cur === originalRoot || Boolean((cur as { isScene?: boolean }).isScene)
+  return false
 }
 
 function loadGlbTemplate(url: string): Promise<Group> {

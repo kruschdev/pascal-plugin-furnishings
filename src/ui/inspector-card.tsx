@@ -224,7 +224,9 @@ export default function FurnishingsInspectorCard({ node }: { node?: AnyNode }) {
           <label style={{ display: 'flex', flexDirection: 'column', gap: 2, gridColumn: '1 / -1' }}>
             <span>Metal Hardware</span>
             <select
-              value={String(raw.metalFinish ?? 'matte-black')}
+              value={String(
+                raw.metalFinish ?? (kind === 'vent-grate-floor-brass' ? 'brushed-brass' : 'matte-black'),
+              )}
               onChange={(e) => applySwap({ metalFinish: e.target.value })}
               style={selectStyle}
             >
@@ -329,8 +331,13 @@ export default function FurnishingsInspectorCard({ node }: { node?: AnyNode }) {
                 padding: '6px 8px',
                 borderRadius: 6,
                 fontSize: 11,
-                border: `1px solid ${f.severity === 'error' ? '#f87171' : '#fbbf24'}`,
-                background: f.severity === 'error' ? 'rgba(248,113,113,0.12)' : 'rgba(251,191,36,0.12)',
+                border: `1px solid ${f.severity === 'error' ? '#f87171' : f.severity === 'warning' ? '#fbbf24' : '#38bdf8'}`,
+                background:
+                  f.severity === 'error'
+                    ? 'rgba(248,113,113,0.12)'
+                    : f.severity === 'warning'
+                      ? 'rgba(251,191,36,0.12)'
+                      : 'rgba(56,189,248,0.12)',
               }}
             >
               <strong>{f.code}</strong>: {f.message}

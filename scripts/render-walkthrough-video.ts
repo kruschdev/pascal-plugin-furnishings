@@ -20,7 +20,7 @@ const rootDir = fileURLToPath(new URL('..', import.meta.url))
 const outMp4 = path.join(rootDir, 'assets', 'demo-walkthrough.mp4')
 const outVideoOnly = path.join(os.tmpdir(), 'furnishings_walkthrough_video_only.mp4')
 const outGif = path.join(rootDir, 'assets', 'demo-walkthrough.gif')
-const audioDir = process.env.WALKTHROUGH_AUDIO_DIR ?? '/tmp/furnishings_walkthrough_audio'
+const audioDir = process.env.WALKTHROUGH_AUDIO_DIR ?? path.join(os.tmpdir(), 'furnishings_walkthrough_audio')
 const keyframesDir = path.join(os.tmpdir(), 'furnishings_walkthrough_keyframes')
 
 const targetUrl = process.env.PASCAL_EDITOR_URL
@@ -114,7 +114,26 @@ if (hasAudio) {
   console.log(`Built EBU R128 master narration: ${masterAudioPath} (${probeDurationSec(masterAudioPath).toFixed(2)}s)`)
 }
 
-const browserLib = await import(process.env.BROWSER_LIB ?? '/home/krusch/homelab/lib/browser.js')
+async function resolveBrowserLauncher(): Promise<{
+  launchBrowser: (opts: Record<string, unknown>) => Promise<any>
+}> {
+  const candidates = [
+    process.env.BROWSER_LIB,
+    path.resolve(rootDir, '..', '..', 'lib', 'browser.js'),
+  ].filter((c): c is string => Boolean(c && (c.startsWith('file:') || fs.existsSync(c))))
+  for (const cand of candidates) {
+    const mod = await import(cand)
+    if (typeof mod.launchBrowser === 'function') return mod
+  }
+  const puppeteerSpecifier = 'puppeteer'
+  const pup = await import(puppeteerSpecifier)
+  const driver = pup.default ?? pup
+  return {
+    launchBrowser: (opts: Record<string, unknown>) => driver.launch(opts),
+  }
+}
+
+const browserLib = await resolveBrowserLauncher()
 
 const VIEW_W = 1440
 const VIEW_H = 810

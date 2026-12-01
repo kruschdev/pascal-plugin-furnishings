@@ -13,7 +13,7 @@ import {
   type MeshStandardMaterial,
   TorusGeometry,
 } from 'three'
-import { deriveDisplayDimensionsM } from '../furnishings/catalog'
+import { deriveDisplayDimensionsM, getFurnishingSpec } from '../furnishings/catalog'
 import type { ElectronicsFinish, ElectronicsMountStyle, ScreenState } from '../furnishings/types'
 import { createFurnishingsMaterialPool } from './materials'
 
@@ -87,6 +87,12 @@ function addSpeakerDriver(
 }
 
 export function buildElectronicsCad(params: ElectronicsCadParams): Group {
+  const clampDim = (v: number, fallback: number, min: number, max: number): number =>
+    Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback
+  let w = clampDim(params.widthM, 0.8, 0.14, 10)
+  const d = clampDim(params.depthM, 0.25, 0.03, 10)
+  let h = clampDim(params.heightM, 0.5, 0.06, 6)
+
   const pool = createFurnishingsMaterialPool()
   // Lazy per-build getters so unused DataTextures / PBR materials are never allocated or leaked.
   const chassis = () => pool.electronics(params.finish ?? 'matte-black')
@@ -100,13 +106,13 @@ export function buildElectronicsCad(params: ElectronicsCadParams): Group {
   const g = new Group()
   g.name = `electronics:${params.kind}`
 
-  // Derive 16:9 display dimensions from screenDiagonalIn for TVs & projection screens
-  let w = Math.max(0.14, params.widthM)
-  let d = Math.max(0.03, params.depthM)
-  let h = Math.max(0.06, params.heightM)
-
+  // Derive 16:9 display dimensions from screenDiagonalIn when using catalog default width/height
+  const spec = getFurnishingSpec(params.kind)
+  const usesCatalogDefaults =
+    (!Number.isFinite(params.widthM) || params.widthM === spec?.widthM) &&
+    (!Number.isFinite(params.heightM) || params.heightM === spec?.heightM)
   const derived = deriveDisplayDimensionsM(params.kind, params.screenDiagonalIn)
-  if (derived) {
+  if (derived && usesCatalogDefaults) {
     w = derived.widthM
     h = derived.heightM
   }

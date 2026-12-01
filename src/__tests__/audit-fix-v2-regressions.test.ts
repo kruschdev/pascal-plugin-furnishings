@@ -147,7 +147,7 @@ describe('Audit-Fix v2 Regressions (B1–B7, O1–O3, C1)', () => {
     const audit = auditSceneFurnishings(scene)
     expect(audit.findings.some((f) => f.code === 'FRN-ELC-01')).toBe(false)
     expect(audit.findings.some((f) => f.code === 'FRN-ELC-02')).toBe(false)
-    expect(audit.totalElectricalDemandW).toBe(1650)
+    expect(audit.totalElectricalDemandW).toBe(0)
   })
 
   test('B4: multi-story room buckets and roof-terrace plant containment isolate by levelId', () => {

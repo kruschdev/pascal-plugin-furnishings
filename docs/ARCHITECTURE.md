@@ -9,8 +9,8 @@ src/
 │   ├── catalog.ts        # 86 curated non-cabinetry item specs across 7 domains + search/swap/CSV/URL guards
 │   ├── geometry.ts       # @kruschdev/pascal-mep-kernel/anatomy adapter (rooms, walls, doors, outlets, yard)
 │   ├── autopopulate.ts   # Room- & site-aware auto-furnisher + exterior landscaper
-│   ├── audit.ts          # 12-rule ergonomics, clearance, AV acoustics, electrical & botanical auditor
-│   ├── schedule.ts       # Room staging, electrical load handoff, botanical schedule & CSI Div 12/27/32 BOM
+│   ├── audit.ts          # 14-rule ergonomics, clearance, AV acoustics, electrical & botanical auditor
+│   ├── schedule.ts       # Room staging, electrical load handoff, botanical schedule & CSI Div 12/23/26/27/32 BOM
 │   └── index.ts
 ├── cad/                  # Layer 2: Procedural Three.js CAD engine (zero React, @pascal-app/*)
 │   ├── materials.ts      # Fresh-per-build PBR material pool + procedural DataTextures

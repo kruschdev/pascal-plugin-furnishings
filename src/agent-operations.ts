@@ -26,7 +26,9 @@ import {
   formatFurnishingsScheduleCsv,
 } from './furnishings/schedule'
 import {
+  type BudgetTier,
   type FurnishingDomain,
+  type PlantSeason,
   STYLE_PRESET_PALETTES,
   type SceneNodeLike,
   type StylePreset,
@@ -283,6 +285,8 @@ export const furnishingsAgentOperations = {
         : spec.defaultScreenDiagonalIn
     const derivedDims = deriveDisplayDimensionsM(spec.kind, rawScreenDiag)
     const resolvedScreenDiag = derivedDims ? rawScreenDiag : undefined
+    const defaultW = derivedDims?.widthM ?? spec.widthM
+    const defaultH = derivedDims?.heightM ?? spec.heightM
 
     const node = {
       object: 'node',
@@ -299,9 +303,9 @@ export const furnishingsAgentOperations = {
       ...(resolvedScreenDiag !== undefined ? { screenDiagonalIn: resolvedScreenDiag } : {}),
       mountStyle: input.mountStyle ?? spec.defaultMountStyle ?? 'stand',
       finish: input.finish ?? 'matte-black',
-      widthM: derivedDims?.widthM ?? spec.widthM,
-      depthM: spec.depthM,
-      heightM: derivedDims?.heightM ?? spec.heightM,
+      widthM: boundedDim(input.widthM, defaultW, 0.12, 5),
+      depthM: boundedDim(input.depthM, spec.depthM, 0.03, 2),
+      heightM: boundedDim(input.heightM, defaultH, 0.05, 3),
       wattageW,
       channelRole: input.channelRole ?? spec.defaultChannelRole ?? 'aux',
       screenState: input.screenState ?? 'ambient',
@@ -421,9 +425,17 @@ export const furnishingsAgentOperations = {
       Array.isArray(existing.position) && typeof existing.position[1] === 'number' && Number.isFinite(existing.position[1])
         ? existing.position[1]
         : undefined
+    const maxQty = existing.type === 'furnishings:electronics' ? 100 : 200
+    const hasExplicitQty = typeof input.quantity === 'number' && Number.isFinite(input.quantity)
+    const effectiveQty = hasExplicitQty ? boundedQty(input.quantity, maxQty) : boundedQty(existing.quantity, maxQty)
+    if (hasExplicitQty) {
+      patch.quantity = effectiveQty
+    }
+    const hasExplicitWattage = typeof input.wattageW === 'number' && Number.isFinite(input.wattageW)
+    const isKindSwap = typeof input.newKind === 'string' && Boolean(input.newKind.trim())
 
-    if (typeof input.newKind === 'string' && input.newKind.trim()) {
-      const targetSpec = getFurnishingSpec(input.newKind.trim())
+    if (isKindSwap) {
+      const targetSpec = getFurnishingSpec(String(input.newKind).trim())
       if (!targetSpec || targetSpec.nodeType !== existing.type) {
         refuse(
           'incompatible_swap_kind',
@@ -449,7 +461,6 @@ export const furnishingsAgentOperations = {
           (oldSpec.defaultElevationM !== targetSpec.defaultElevationM &&
             existingPosY !== undefined &&
             Math.abs(existingPosY - oldSpec.defaultElevationM) < 0.02))
-      const posY = surfaceChanged ? targetSpec.defaultElevationM : (existingPosY ?? targetSpec.defaultElevationM)
       if (surfaceChanged && Array.isArray(existing.position)) {
         patch.position = [
           finiteCoord(existing.position[0], 0),
@@ -477,8 +488,9 @@ export const furnishingsAgentOperations = {
         patch.placement = targetSpec.defaultPlacement ?? 'in-ground'
         patch.potStyle = input.potStyle ?? targetSpec.defaultPotStyle ?? 'none'
       } else if (existing.type === 'furnishings:electronics') {
-        const qty = boundedQty(existing.quantity, 100)
-        const unitWattageW = Math.max(0, targetSpec.wattageW)
+        const unitWattageW = hasExplicitWattage
+          ? nonNegNum(input.wattageW, targetSpec.wattageW, 4000)
+          : Math.max(0, targetSpec.wattageW)
         patch.itemKind = targetSpec.kind
         patch.widthM = targetSpec.widthM
         patch.depthM = targetSpec.depthM
@@ -487,18 +499,15 @@ export const furnishingsAgentOperations = {
         patch.mountStyle = targetSpec.defaultMountStyle ?? 'stand'
         patch.channelRole = targetSpec.defaultChannelRole ?? 'aux'
         patch.screenDiagonalIn = targetSpec.defaultScreenDiagonalIn ?? undefined
-        patch.electricalDemand =
-          buildFurnishingElectricalDemand(targetSpec, { wattageW: unitWattageW * qty, elevationM: posY }) ?? undefined
       } else {
-        const qty = boundedQty(existing.quantity, 200)
-        const unitWattageW = Math.max(0, targetSpec.wattageW)
         patch.itemKind = targetSpec.kind
         patch.widthM = targetSpec.widthM
         patch.depthM = targetSpec.depthM
         patch.heightM = targetSpec.heightM
-        patch.electricalDemand =
-          buildFurnishingElectricalDemand(targetSpec, { wattageW: unitWattageW * qty, elevationM: posY }) ?? undefined
+        patch.wattageW = hasExplicitWattage ? nonNegNum(input.wattageW, targetSpec.wattageW, 4000) : undefined
       }
+    } else if (hasExplicitWattage && existing.type !== 'furnishings:plant') {
+      patch.wattageW = nonNegNum(input.wattageW, 0, 4000)
     }
 
     // Apply live finish / season / screen overrides
@@ -523,6 +532,29 @@ export const furnishingsAgentOperations = {
       if (input.maturity) patch.maturity = input.maturity
       if (input.season) patch.season = input.season
       if (input.potStyle) patch.potStyle = input.potStyle
+    }
+
+    // Always refresh electricalDemand on item/electronics nodes so wattageW, quantity, or kind updates stay synchronized
+    if (existing.type === 'furnishings:item' || existing.type === 'furnishings:electronics') {
+      const effectiveKind = typeof patch.itemKind === 'string' ? patch.itemKind : String(existing.itemKind ?? '')
+      const effectiveSpec = getFurnishingSpec(effectiveKind)
+      const effectivePosY = Array.isArray(patch.position)
+        ? (patch.position as number[])[1]!
+        : (existingPosY ?? effectiveSpec?.defaultElevationM ?? 0)
+      const effectiveUnitWattageW =
+        typeof patch.wattageW === 'number'
+          ? patch.wattageW
+          : isKindSwap
+            ? Math.max(0, effectiveSpec?.wattageW ?? 0)
+            : typeof existing.wattageW === 'number' && Number.isFinite(existing.wattageW)
+              ? Math.max(0, existing.wattageW)
+              : Math.max(0, effectiveSpec?.wattageW ?? 0)
+      patch.electricalDemand = effectiveSpec
+        ? (buildFurnishingElectricalDemand(effectiveSpec, {
+            wattageW: effectiveUnitWattageW * effectiveQty,
+            elevationM: effectivePosY,
+          }) ?? undefined)
+        : undefined
     }
 
     if (
@@ -561,7 +593,13 @@ export const furnishingsAgentOperations = {
 
   furnishings_generate_schedule: (
     nodes: SceneNodes,
-    input: { markupPct?: number; salesTaxPct?: number },
+    input: {
+      markupPct?: number
+      salesTaxPct?: number
+      budgetTier?: BudgetTier
+      stylePreset?: StylePreset
+      season?: PlantSeason
+    },
     _ctx?: AgentContext,
   ): {
     result: {
@@ -572,10 +610,15 @@ export const furnishingsAgentOperations = {
     }
   } => {
     const rec = asRecord(nodes)
-    const schedule = buildFurnishingsSchedule(rec)
+    const schedule = buildFurnishingsSchedule(rec, {
+      budgetTier: input.budgetTier,
+      stylePreset: input.stylePreset,
+      season: input.season,
+    })
     const bom = buildFurnishingsBom(rec, {
       markupPct: input.markupPct,
       salesTaxPct: input.salesTaxPct,
+      budgetTier: input.budgetTier,
       schedule,
     })
     return {

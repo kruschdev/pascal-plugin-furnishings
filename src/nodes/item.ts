@@ -39,6 +39,7 @@ export const FurnishingsItemNode = BaseNode.extend({
   widthM: z.number().finite().min(0.15).max(10).default(2.24),
   depthM: z.number().finite().min(0.03).max(10).default(0.94),
   heightM: z.number().finite().min(0.01).max(6).default(0.84),
+  wattageW: z.number().finite().min(0).max(4000).optional(),
   quantity: z.number().int().min(1).max(200).default(1),
   unitPriceOverrideUsd: z.number().finite().min(0).optional(),
   customSku: z.string().optional(),

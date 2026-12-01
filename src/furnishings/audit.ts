@@ -7,13 +7,20 @@
 
 import {
   extractNodeYawRad,
-  orientedPrismIntersectsAabb3,
   type OrientedPrismY,
 } from '@kruschdev/pascal-mep-kernel'
-import { resolveNodeLevelId } from '@kruschdev/pascal-mep-kernel/anatomy'
+import {
+  type CanonicalWall,
+  compileBuildingAnatomy,
+  findNearestWallToPoint,
+  isPointEnclosedByWalls,
+  resolveNodeLevelId,
+} from '@kruschdev/pascal-mep-kernel/anatomy'
 import { deriveDisplayDimensionsM, getFurnishingSpec } from './catalog'
 import {
+  type FurnishingWallAnalysis,
   createFurnishingPrismY,
+  expandOpeningPrism,
   extractBuildingFurnishingsAnatomy,
   findContainingRoom,
   minDistanceToExteriorWallM,
@@ -105,29 +112,29 @@ function extractAuditedItems(nodes: Readonly<Record<string, SceneNodeLike>>): Au
     const z = safeNum(pos[2])
     const yaw = extractNodeYawRad(node.rotation)
 
-    let widthM = safeNum(node.widthM, spec?.widthM ?? 0.8)
-    let depthM = safeNum(node.depthM, spec?.depthM ?? 0.8)
-    let heightM = safeNum(node.heightM, spec?.heightM ?? 0.8)
+    let widthM = Math.max(0.01, safeNum(node.widthM, spec?.widthM ?? 0.8))
+    let depthM = Math.max(0.01, safeNum(node.depthM, spec?.depthM ?? 0.8))
+    let heightM = Math.max(0.01, safeNum(node.heightM, spec?.heightM ?? 0.8))
 
     if (node.type === 'furnishings:electronics' && typeof node.screenDiagonalIn === 'number') {
       const derived = deriveDisplayDimensionsM(kind, node.screenDiagonalIn)
       const usesCatalogDefaults =
         (node.widthM === undefined || node.widthM === spec?.widthM) &&
         (node.heightM === undefined || node.heightM === spec?.heightM)
-      if (derived && (usesCatalogDefaults || node.screenDiagonalIn !== spec?.defaultScreenDiagonalIn)) {
-        widthM = derived.widthM
-        heightM = derived.heightM
+      if (derived && usesCatalogDefaults) {
+        widthM = Math.max(0.01, derived.widthM)
+        heightM = Math.max(0.01, derived.heightM)
       }
     }
 
     if (node.type === 'furnishings:plant') {
       const matKey = String(node.maturity ?? 'mature') as PlantMaturity
       const scale = PLANT_MATURITY_SCALE[matKey] ?? 1.0
-      const canopyR = safeNum(node.canopyRadiusM, (spec?.widthM ?? 1.0) / 2)
-      widthM = canopyR * 2 * scale
+      const canopyR = Math.max(0.01, safeNum(node.canopyRadiusM, (spec?.widthM ?? 1.0) / 2))
+      widthM = Math.max(0.01, canopyR * 2 * scale)
       const isLinearPlant = kind === 'bush-hedge-row' || kind === 'plant-succulent-trough'
-      depthM = isLinearPlant ? (spec?.depthM ?? 0.5) * scale : canopyR * 2 * scale
-      heightM = safeNum(node.heightM, spec?.heightM ?? 1.2) * scale
+      depthM = Math.max(0.01, isLinearPlant ? (spec?.depthM ?? 0.5) * scale : canopyR * 2 * scale)
+      heightM = Math.max(0.01, safeNum(node.heightM, spec?.heightM ?? 1.2) * scale)
     }
 
     const qty = Math.max(1, Math.round(safeNum(node.quantity, 1)))
@@ -187,7 +194,46 @@ export function auditSceneFurnishings(
   const items = extractAuditedItems(nodes)
   const findings: FurnishingAuditFinding[] = []
 
-  const totalElectricalDemandW = round2(items.reduce((sum, it) => sum + it.wattageW, 0))
+  const kernelAnatomy = compileBuildingAnatomy(nodes)
+  const getCanonicalLevelWalls = (levelId: string | null): readonly CanonicalWall[] => {
+    if (levelId) {
+      return kernelAnatomy.getWalls(levelId)
+    }
+    if (anatomy.primaryLevelId) {
+      const lw = kernelAnatomy.getWalls(anatomy.primaryLevelId)
+      if (lw.length > 0) return lw
+    }
+    return kernelAnatomy.getWalls(null)
+  }
+  const isWithinInteriorWallTolerance = (
+    x: number,
+    z: number,
+    levelWalls: readonly CanonicalWall[],
+    furnishingWalls: readonly FurnishingWallAnalysis[],
+  ): boolean => {
+    const proj = findNearestWallToPoint(x, z, levelWalls)
+    if (!proj) return false
+    const halfThick = proj.wall.thicknessM / 2
+    if (proj.distM > halfThick + 0.12) return false
+    const fw = furnishingWalls.find((w) => w.id === proj.wall.id)
+    if (fw && fw.exteriorNormalSign !== 0) {
+      const signedOutward = proj.perpDistM * fw.exteriorNormalSign
+      if (signedOutward > halfThick + 0.03) return false
+    }
+    return true
+  }
+  const isUnzonedOutdoor = (x: number, z: number, levelId: string | null): boolean => {
+    const levelWalls = getCanonicalLevelWalls(levelId)
+    if (levelWalls.length < 3) return false
+    const fw = levelId ? anatomy.walls.filter((w) => !w.levelId || w.levelId === levelId) : anatomy.walls
+    if (!fw.some((w) => w.exteriorNormalSign !== 0)) return false
+    if (isWithinInteriorWallTolerance(x, z, levelWalls, fw)) return false
+    return !isPointEnclosedByWalls(x, z, levelWalls)
+  }
+
+  const totalElectricalDemandW = round2(
+    items.reduce((sum, it) => sum + (it.isHardwiredLight ? 0 : it.wattageW), 0),
+  )
 
   // 1. FRN-CLR-01: Floor-standing furniture footprint overlap check
   const solidFloorItems = items.filter(
@@ -282,25 +328,26 @@ export function auditSceneFurnishings(
     }
   }
 
-  // 1d. FRN-CLR-05: Indoor-only items (e.g. HVAC registers/grilles) placed in outdoor zones
-  if (anatomy.rooms.length > 0) {
-    for (const it of items) {
-      if (!it.indoorOnly || it.node.type === 'furnishings:plant') continue
-      const levelRooms = it.levelId
-        ? anatomy.rooms.filter((r) => !r.levelId || r.levelId === it.levelId)
-        : anatomy.rooms
-      const insideRoom = findContainingRoom(it.x, it.z, levelRooms)
-      if (insideRoom?.isOutdoor) {
-        findings.push({
-          code: 'FRN-CLR-05',
-          severity: 'warning',
-          category: 'clearance',
-          nodeId: it.node.id,
-          roomName: insideRoom.name,
-          message: `Indoor-only item "${it.label}" is placed in outdoor zone "${insideRoom.name}".`,
-          recommendation: 'Relocate indoor-only items and HVAC registers inside conditioned interior spaces.',
-        })
-      }
+  // 1d. FRN-CLR-05: Indoor-only items (e.g. HVAC registers/grilles) placed in outdoor zones or unzoned yards
+  for (const it of items) {
+    if (!it.indoorOnly || it.node.type === 'furnishings:plant') continue
+    const levelRooms = it.levelId
+      ? anatomy.rooms.filter((r) => !r.levelId || r.levelId === it.levelId)
+      : anatomy.rooms
+    const insideRoom = findContainingRoom(it.x, it.z, levelRooms)
+    const unzonedOutdoor = !insideRoom && isUnzonedOutdoor(it.x, it.z, it.levelId)
+    if (insideRoom?.isOutdoor || unzonedOutdoor) {
+      findings.push({
+        code: 'FRN-CLR-05',
+        severity: 'warning',
+        category: 'clearance',
+        nodeId: it.node.id,
+        roomName: insideRoom?.name ?? it.roomName,
+        message: insideRoom
+          ? `Indoor-only item "${it.label}" is placed in outdoor zone "${insideRoom.name}".`
+          : `Indoor-only item "${it.label}" is placed outdoors outside the enclosed building envelope.`,
+        recommendation: 'Relocate indoor-only items and HVAC registers inside conditioned interior spaces.',
+      })
     }
   }
 
@@ -309,15 +356,8 @@ export function auditSceneFurnishings(
     if (it.isFloorCovering || it.isCeilingMounted || it.isDeskTopItem) continue
     for (const dp of anatomy.doorPrisms) {
       if (it.levelId && dp.levelId && it.levelId !== dp.levelId) continue
-      const expanded = {
-        minX: dp.aabb.minX - 0.45,
-        maxX: dp.aabb.maxX + 0.45,
-        minY: dp.aabb.minY,
-        maxY: dp.aabb.maxY,
-        minZ: dp.aabb.minZ - 0.45,
-        maxZ: dp.aabb.maxZ + 0.45,
-      }
-      if (orientedPrismIntersectsAabb3(it.prism, expanded)) {
+      const expanded = expandOpeningPrism(dp, 0.45, 0.45)
+      if (orientedPrismsIntersect(it.prism, expanded)) {
         findings.push({
           code: 'FRN-CLR-02',
           severity: 'error',
@@ -347,22 +387,10 @@ export function auditSceneFurnishings(
 
     for (const wp of anatomy.windowPrisms) {
       if (it.levelId && wp.levelId && it.levelId !== wp.levelId) continue
-      // Expand perpendicular to the wall (thin axis <= 0.35m) by 0.35m so flush wall-mounts
-      // and tall cabinetry pushed against window glazing are caught, without false positives
-      // on items cleanly placed beside a window jamb along the wall axis.
-      const spanX = wp.aabb.maxX - wp.aabb.minX
-      const spanZ = wp.aabb.maxZ - wp.aabb.minZ
-      const padX = spanX < spanZ ? 0.35 : 0.04
-      const padZ = spanZ < spanX ? 0.35 : 0.04
-      const expanded = {
-        minX: wp.aabb.minX - padX,
-        maxX: wp.aabb.maxX + padX,
-        minY: wp.aabb.minY,
-        maxY: wp.aabb.maxY,
-        minZ: wp.aabb.minZ - padZ,
-        maxZ: wp.aabb.maxZ + padZ,
-      }
-      if (orientedPrismIntersectsAabb3(it.prism, expanded)) {
+      // Expand 0.04m along the wall tangent and 0.35m perpendicular to the wall plane in
+      // `wp`'s exact wall-aligned `(cos, sin)` frame so diagonal walls work identically to cardinal walls.
+      const expanded = expandOpeningPrism(wp, 0.04, 0.35)
+      if (orientedPrismsIntersect(it.prism, expanded)) {
         findings.push({
           code: 'FRN-CLR-03',
           severity: 'error',
@@ -377,24 +405,40 @@ export function auditSceneFurnishings(
     }
   }
 
-  // 3. FRN-ERG-01: Coffee table to sofa ergonomic reach (0.35m - 0.60m ideal)
+  // 3. FRN-ERG-01: Coffee table to sofa ergonomic reach (0.35m - 0.60m ideal along sofa forward axis)
   const sofas = items.filter((it) => it.kind.startsWith('sofa-') || it.kind === 'loveseat')
   const coffeeTables = items.filter((it) => it.kind === 'coffee-table')
   for (const ct of coffeeTables) {
     let nearestDist = Number.POSITIVE_INFINITY
     for (const sf of sofas) {
       if (sf.roomName !== ct.roomName || !sameLevel(sf.levelId, ct.levelId)) continue
-      const edgeDist = Math.hypot(ct.x - sf.x, ct.z - sf.z) - ct.depthM / 2 - sf.depthM / 2
+      const dx = ct.x - sf.x
+      const dz = ct.z - sf.z
+      const fwdX = Math.sin(sf.yaw)
+      const fwdZ = Math.cos(sf.yaw)
+      const latX = Math.cos(sf.yaw)
+      const latZ = -Math.sin(sf.yaw)
+      const forwardCenter = dx * fwdX + dz * fwdZ
+      const lateralCenter = dx * latX + dz * latZ
+      const relYaw = ct.yaw - sf.yaw
+      const absSin = Math.abs(Math.sin(relYaw))
+      const absCos = Math.abs(Math.cos(relYaw))
+      const ctHalfFwd = (ct.widthM / 2) * absSin + (ct.depthM / 2) * absCos
+      const ctHalfLat = (ct.widthM / 2) * absCos + (ct.depthM / 2) * absSin
+      // Only evaluate coffee tables positioned in front of the sofa within its lateral span
+      if (forwardCenter < -sf.depthM / 2) continue
+      if (Math.abs(lateralCenter) - sf.widthM / 2 - ctHalfLat > 0.15) continue
+      const edgeDist = forwardCenter - sf.depthM / 2 - ctHalfFwd
       if (edgeDist < nearestDist) nearestDist = edgeDist
     }
-    if (Number.isFinite(nearestDist) && nearestDist < 0.25) {
+    if (Number.isFinite(nearestDist) && nearestDist < 0.35) {
       findings.push({
         code: 'FRN-ERG-01',
         severity: 'warning',
         category: 'ergonomics',
         nodeId: ct.node.id,
         roomName: ct.roomName,
-        message: `Coffee table is only ${round2(Math.max(0, nearestDist))}m from sofa edge (< 0.35m legroom).`,
+        message: `Coffee table is only ${round2(Math.max(0, nearestDist))}m from sofa front seat edge (< 0.35m legroom).`,
         recommendation: 'Position coffee table 0.35m–0.55m (14"–22") from the front sofa seat edge.',
       })
     }
@@ -552,22 +596,40 @@ export function auditSceneFurnishings(
     }
   }
 
-  // 8. FRN-BOT-01 & FRN-BOT-02: Botanical foundation root clearance & outdoor-tree-indoors checks (level-scoped)
+  // 8. FRN-BOT-01 & FRN-BOT-02: Botanical foundation root clearance & indoor/outdoor species checks (level-scoped)
   const plantItems = items.filter((it) => it.node.type === 'furnishings:plant')
   for (const pl of plantItems) {
     const levelRooms = pl.levelId
       ? anatomy.rooms.filter((r) => !r.levelId || r.levelId === pl.levelId)
       : anatomy.rooms
     const insideRoom = findContainingRoom(pl.x, pl.z, levelRooms)
-    if (pl.outdoorOnly && insideRoom && !insideRoom.isOutdoor) {
+    const canonWalls = getCanonicalLevelWalls(pl.levelId)
+    const unzonedOutdoor = !insideRoom && isUnzonedOutdoor(pl.x, pl.z, pl.levelId)
+    const unzonedIndoor =
+      !insideRoom && canonWalls.length >= 3 && !unzonedOutdoor && isPointEnclosedByWalls(pl.x, pl.z, canonWalls)
+    if (pl.outdoorOnly && ((insideRoom && !insideRoom.isOutdoor) || unzonedIndoor)) {
+      const targetRoomName = insideRoom?.name ?? pl.roomName
       findings.push({
         code: 'FRN-BOT-02',
         severity: 'error',
         category: 'botanical',
         nodeId: pl.node.id,
-        roomName: insideRoom.name,
-        message: `Outdoor landscape species "${pl.label}" is placed inside enclosed interior room "${insideRoom.name}".`,
+        roomName: targetRoomName,
+        message: `Outdoor landscape species "${pl.label}" is placed inside enclosed interior room "${targetRoomName}".`,
         recommendation: 'Move outside to the yard/patio or swap to a potted indoor houseplant (Fiddle-Leaf Fig, Monstera, Snake Plant).',
+      })
+    } else if (pl.indoorOnly && (insideRoom?.isOutdoor || unzonedOutdoor)) {
+      const targetZoneName = insideRoom?.name ?? pl.roomName
+      findings.push({
+        code: 'FRN-BOT-02',
+        severity: 'warning',
+        category: 'botanical',
+        nodeId: pl.node.id,
+        roomName: targetZoneName,
+        message: insideRoom
+          ? `Indoor houseplant "${pl.label}" is placed in outdoor zone "${insideRoom.name}".`
+          : `Indoor houseplant "${pl.label}" is placed outdoors outside the enclosed building envelope.`,
+        recommendation: 'Relocate tropical houseplants indoors or swap to an outdoor-hardy shrub or planter.',
       })
     } else if (pl.minFoundationClearanceM > 0 && anatomy.walls.length > 0 && (!insideRoom || insideRoom.isOutdoor)) {
       const levelWalls = pl.levelId

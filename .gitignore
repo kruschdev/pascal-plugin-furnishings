@@ -1,6 +1,9 @@
 node_modules/
 dist/
 .agent/
+GEMINI_INFLIGHT.md
+*task.md
+*.db*
 assets/
 *.tgz
 .DS_Store

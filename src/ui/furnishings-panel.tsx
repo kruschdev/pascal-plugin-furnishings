@@ -8,7 +8,7 @@
 
 import { type AnyNode, emitter, runAsSingleSceneHistoryStep } from '@pascal-app/core'
 import { openEditorView, useScene, useViewer } from '@pascal-app/editor'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { furnishingsAgentOperations } from '../agent-operations'
 import {
   FURNISHINGS_CATALOG,
@@ -102,6 +102,68 @@ export default function FurnishingsHostPanel() {
   const [lastPlacedId, setLastPlacedId] = useState<string | null>(null)
 
   const sceneRec = nodes as unknown as Readonly<Record<string, SceneNodeLike>>
+  const assemblyNode = useMemo(
+    () => Object.values(sceneRec).find((n) => n.type === 'furnishings:assembly'),
+    [sceneRec],
+  )
+
+  useEffect(() => {
+    if (!assemblyNode) return
+    const ui = useFurnishingsUi.getState()
+    if (
+      typeof assemblyNode.stylePreset === 'string' &&
+      (STYLE_PRESETS as readonly string[]).includes(assemblyNode.stylePreset) &&
+      assemblyNode.stylePreset !== ui.stylePreset
+    ) {
+      setStylePreset(assemblyNode.stylePreset as StylePreset)
+    }
+    if (
+      typeof assemblyNode.budgetTier === 'string' &&
+      (BUDGET_TIERS as readonly string[]).includes(assemblyNode.budgetTier) &&
+      assemblyNode.budgetTier !== ui.budgetTier
+    ) {
+      setBudgetTier(assemblyNode.budgetTier as BudgetTier)
+    }
+    if (
+      typeof assemblyNode.season === 'string' &&
+      (PLANT_SEASONS as readonly string[]).includes(assemblyNode.season) &&
+      assemblyNode.season !== ui.season
+    ) {
+      setSeason(assemblyNode.season as PlantSeason)
+    }
+    if (typeof assemblyNode.includeElectronics === 'boolean' && assemblyNode.includeElectronics !== ui.includeElectronics) {
+      setIncludeElectronics(assemblyNode.includeElectronics)
+    }
+    if (typeof assemblyNode.includeHouseplants === 'boolean' && assemblyNode.includeHouseplants !== ui.includeHouseplants) {
+      setIncludeHouseplants(assemblyNode.includeHouseplants)
+    }
+    if (typeof assemblyNode.includeRugsAndDecor === 'boolean' && assemblyNode.includeRugsAndDecor !== ui.includeRugsAndDecor) {
+      setIncludeRugsAndDecor(assemblyNode.includeRugsAndDecor)
+    }
+    if (
+      typeof assemblyNode.includeExteriorLandscaping === 'boolean' &&
+      assemblyNode.includeExteriorLandscaping !== ui.includeExteriorLandscaping
+    ) {
+      setIncludeExteriorLandscaping(assemblyNode.includeExteriorLandscaping)
+    }
+  }, [
+    assemblyNode?.id,
+    assemblyNode?.stylePreset,
+    assemblyNode?.budgetTier,
+    assemblyNode?.season,
+    assemblyNode?.includeElectronics,
+    assemblyNode?.includeHouseplants,
+    assemblyNode?.includeRugsAndDecor,
+    assemblyNode?.includeExteriorLandscaping,
+    setStylePreset,
+    setBudgetTier,
+    setSeason,
+    setIncludeElectronics,
+    setIncludeHouseplants,
+    setIncludeRugsAndDecor,
+    setIncludeExteriorLandscaping,
+  ])
+
   const schedule = useMemo(
     () => buildFurnishingsSchedule(sceneRec, { budgetTier, stylePreset, season }),
     [sceneRec, budgetTier, stylePreset, season],
@@ -113,7 +175,15 @@ export default function FurnishingsHostPanel() {
   const audit = useMemo(() => auditSceneFurnishings(sceneRec), [sceneRec])
 
   const syncAssemblySettings = (
-    patch: Partial<{ stylePreset: StylePreset; budgetTier: BudgetTier; season: PlantSeason }>,
+    patch: Partial<{
+      stylePreset: StylePreset
+      budgetTier: BudgetTier
+      season: PlantSeason
+      includeElectronics: boolean
+      includeHouseplants: boolean
+      includeRugsAndDecor: boolean
+      includeExteriorLandscaping: boolean
+    }>,
   ) => {
     const allNodes = Object.values(useScene.getState().nodes) as unknown as SceneNodeLike[]
     const assembly = allNodes.find((n) => n.type === 'furnishings:assembly')
@@ -168,6 +238,7 @@ export default function FurnishingsHostPanel() {
           )
         }
       })
+      setLastPlacedId(null)
       setStatusMsg(res.result.summary)
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Auto-populate failed.')
@@ -261,8 +332,10 @@ export default function FurnishingsHostPanel() {
     }
   }
 
+  const canFocusLast = Boolean(lastPlacedId && nodes[lastPlacedId as AnyNode['id']])
+
   const handleFocusLast = () => {
-    if (!lastPlacedId) return
+    if (!lastPlacedId || !nodes[lastPlacedId as AnyNode['id']]) return
     emitter.emit('camera-controls:frame' as never, { nodeIds: [lastPlacedId] } as never)
   }
 
@@ -374,19 +447,51 @@ export default function FurnishingsHostPanel() {
             Furniture
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-            <input type="checkbox" checked={includeElectronics} onChange={(e) => setIncludeElectronics(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={includeElectronics}
+              onChange={(e) => {
+                const next = e.target.checked
+                setIncludeElectronics(next)
+                syncAssemblySettings({ includeElectronics: next })
+              }}
+            />
             TVs / Audio / PC
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-            <input type="checkbox" checked={includeHouseplants} onChange={(e) => setIncludeHouseplants(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={includeHouseplants}
+              onChange={(e) => {
+                const next = e.target.checked
+                setIncludeHouseplants(next)
+                syncAssemblySettings({ includeHouseplants: next })
+              }}
+            />
             Houseplants
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-            <input type="checkbox" checked={includeRugsAndDecor} onChange={(e) => setIncludeRugsAndDecor(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={includeRugsAndDecor}
+              onChange={(e) => {
+                const next = e.target.checked
+                setIncludeRugsAndDecor(next)
+                syncAssemblySettings({ includeRugsAndDecor: next })
+              }}
+            />
             Rugs & Lamps
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 5, gridColumn: '1 / -1' }}>
-            <input type="checkbox" checked={includeExteriorLandscaping} onChange={(e) => setIncludeExteriorLandscaping(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={includeExteriorLandscaping}
+              onChange={(e) => {
+                const next = e.target.checked
+                setIncludeExteriorLandscaping(next)
+                syncAssemblySettings({ includeExteriorLandscaping: next })
+              }}
+            />
             Exterior Trees, Bushes & Privacy Hedges
           </label>
         </div>
@@ -469,7 +574,7 @@ export default function FurnishingsHostPanel() {
           onChange={(e) => setDefaultRoomName(e.target.value)}
           style={{ ...inputStyle, flex: 1 }}
         />
-        {lastPlacedId && (
+        {canFocusLast && (
           <button
             type="button"
             onClick={handleFocusLast}

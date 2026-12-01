@@ -1774,7 +1774,8 @@ export function getSwapCandidates(kind: string, limit = 20): readonly Furnishing
 /**
  * URL safety validator for optional `customGlbUrl` overrides.
  * Blocks `javascript:`, `data:`, `file:`, protocol-relative `//`, backslashes, control chars,
- * and literal or URL-encoded `..` path traversal.
+ * URL userinfo credentials (`user:pass@`), cloud metadata endpoints (`169.254.169.254`,
+ * `metadata.google.internal`), and literal or URL-encoded `..` path traversal.
  */
 export function isSafeAssetBaseUrl(raw: string): boolean {
   const trimmed = raw.trim()
@@ -1801,16 +1802,36 @@ export function isSafeAssetBaseUrl(raw: string): boolean {
       return false
     }
   }
-  if (/^https?:\/\/[^/\s]+/i.test(trimmed)) return true
+  if (/^https?:\/\//i.test(trimmed)) {
+    const authorityPart = trimmed.replace(/^https?:\/\//i, '').split(/[/?#]/)[0] ?? ''
+    if (!authorityPart || authorityPart.includes('@')) return false
+    try {
+      const parsed = new URL(trimmed)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+      if (parsed.username || parsed.password) return false
+      const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '')
+      if (!host) return false
+      if (
+        host === '169.254.169.254' ||
+        host === '169.254.170.2' ||
+        host === '100.100.100.200' ||
+        host === 'fd00:ec2::254' ||
+        host === '::ffff:a9fe:a9fe' ||
+        host === '::ffff:6464:64c8' ||
+        host.startsWith('169.254.') ||
+        host.startsWith('::ffff:a9fe:') ||
+        host === 'metadata.google.internal' ||
+        host === 'metadata.goog'
+      ) {
+        return false
+      }
+      return true
+    } catch {
+      return false
+    }
+  }
   if (trimmed.startsWith('/')) return true
   return false
-}
-
-export function isSafeHttpUrl(raw: string): boolean {
-  const trimmed = raw.trim()
-  if (!trimmed) return false
-  if (/[\x00-\x1f\x7f\\]/.test(trimmed)) return false
-  return /^https?:\/\/[^/\s]+/i.test(trimmed)
 }
 
 /**
