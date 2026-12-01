@@ -157,4 +157,60 @@ describe('Plan-aware & evidence-based room classification and staging', () => {
     expect(audit.passed).toBe(false)
     expect(audit.findings.some((f) => f.code === 'FRN-ROOM-01')).toBe(true)
   })
+
+  test('audit-fix regressions: dishwasher never reclassifies Kitchen as laundry, compound room names, empty blueprint-only mode, and decor-only bedroom rugs', () => {
+    expect(classifyRoomStagingKind('Kitchen & Pantry')).toBe('kitchen')
+    expect(classifyRoomStagingKind('Laundry Closet')).toBe('laundry')
+
+    const scene: Record<string, SceneNodeLike> = {
+      lvl1: { id: 'lvl1', type: 'level', name: '1F', level: 0, baseElevation: 0 },
+      w1: { id: 'w1', type: 'wall', parentId: 'lvl1', start: [0, 0], end: [8, 0], height: 2.8, thickness: 0.16 },
+      w2: { id: 'w2', type: 'wall', parentId: 'lvl1', start: [8, 0], end: [8, 4], height: 2.8, thickness: 0.16 },
+      w3: { id: 'w3', type: 'wall', parentId: 'lvl1', start: [8, 4], end: [0, 4], height: 2.8, thickness: 0.16 },
+      w4: { id: 'w4', type: 'wall', parentId: 'lvl1', start: [0, 4], end: [0, 0], height: 2.8, thickness: 0.16 },
+      wp: { id: 'wp', type: 'wall', parentId: 'lvl1', start: [4, 0], end: [4, 4], height: 2.8, thickness: 0.12 },
+      z_kit: {
+        id: 'z_kit',
+        type: 'zone',
+        parentId: 'lvl1',
+        name: 'ADU Kitchenette',
+        polygon: [[0.1, 0.1], [3.9, 0.1], [3.9, 3.9], [0.1, 3.9]],
+      },
+      dw_1: {
+        id: 'dw_1',
+        type: 'plumbing:fixture',
+        parentId: 'lvl1',
+        fixtureKind: 'dishwasher',
+        name: 'Dishwasher',
+        position: [1.2, 0, 1.2],
+      },
+      z_empty_bp: {
+        id: 'z_empty_bp',
+        type: 'zone',
+        parentId: 'lvl1',
+        name: 'Bedroom 1',
+        polygon: [[4.1, 0.1], [7.9, 0.1], [7.9, 3.9], [4.1, 3.9]],
+        metadata: { furnishingPlan: { mode: 'blueprint-only', items: [] } },
+      },
+    }
+
+    const anatomy = extractBuildingFurnishingsAnatomy(scene)
+    const kit = anatomy.rooms.find((r) => r.id === 'z_kit')
+    expect(kit?.kind).toBe('kitchen')
+
+    const plan = planFurnishingsAutoPopulate(scene)
+    const bedItems = plan.create.filter((c) => c.node.roomName === 'Bedroom 1')
+    expect(bedItems.length).toBe(0)
+
+    // Decor-only mode (`includeInteriorFurniture: false`) still stages bedroom rugs
+    const decorScene: Record<string, SceneNodeLike> = {
+      ...scene,
+      z_empty_bp: { ...scene.z_empty_bp!, metadata: {} },
+    }
+    const decorPlan = planFurnishingsAutoPopulate(decorScene, {
+      includeInteriorFurniture: false,
+      includeRugsAndDecor: true,
+    })
+    expect(decorPlan.create.some((c) => c.node.roomName === 'Bedroom 1' && c.node.itemKind === 'area-rug-rect')).toBe(true)
+  })
 })

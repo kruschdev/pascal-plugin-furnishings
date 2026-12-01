@@ -157,11 +157,13 @@ export function classifyRoomStagingKind(name: string | undefined, category?: str
   if (/(\bbath\b|bathroom|salle\s*de\s*bain|\bw\.?c\.?\b|toilet|powder|\bpdr\.?\b|shower|\bbad\b)/.test(text)) {
     return 'bathroom'
   }
+  // Distinguish a dedicated "Kitchen Pantry" (closet) from a compound "Kitchen & Pantry" (kitchen)
+  if (/\bkitchen\s+pantry\b/.test(text)) return 'closet'
+  if (/(kitchen|kitchenette|cuisine|k[üu]che|cocina)/.test(text)) return 'kitchen'
+  if (/(laundry|washroom|\butility\b)/.test(text)) return 'laundry'
   if (/(\bw\.?\s*i\.?\s*c\.?\b|walk[-\s]*in|closet|wardrobe|dressing\s*room|linen|pantry|storage)/.test(text)) {
     return 'closet'
   }
-  if (/(laundry|washroom|\butility\b)/.test(text)) return 'laundry'
-  if (/(kitchen|kitchenette|cuisine|k[üu]che|cocina)/.test(text)) return 'kitchen'
   if (/(theater|cinema|media|home\s*theater|screening|game\s*room|gaming)/.test(text)) return 'media'
   if (/(living|salon|sejour|séjour|family|lounge|great\s*room|\bden\b|sitting|wohnzimmer|studio)/.test(text)) {
     return 'living'
@@ -178,8 +180,8 @@ export function classifyRoomStagingKind(name: string | undefined, category?: str
 }
 
 const BATH_FIXTURE_RE = /(water-closet|toilet|lavatory|vanity|shower|bathtub|tub-shower|bidet|urinal)/i
-const LAUNDRY_FIXTURE_RE = /(clothes-washer|washer|dryer|laundry-sink|utility-sink)/i
 const KITCHEN_FIXTURE_RE = /(kitchen-sink|dishwasher|garbage-disposal|range|cooktop)/i
+const LAUNDRY_FIXTURE_RE = /(clothes-washer|\bwasher\b|dryer|laundry-sink|utility-sink)/i
 
 function inferRoomKindFromFixtures(
   room: { levelId: string | null; polygon: readonly Vec2[] },
@@ -197,12 +199,12 @@ function inferRoomKindFromFixtures(
     if (!pointInPolygon2D(pos[0], pos[2], room.polygon)) continue
     const fk = String(n.fixtureKind ?? n.kind ?? n.name ?? '')
     if (BATH_FIXTURE_RE.test(fk)) bathHits++
-    else if (LAUNDRY_FIXTURE_RE.test(fk)) laundryHits++
     else if (KITCHEN_FIXTURE_RE.test(fk)) kitchenHits++
+    else if (LAUNDRY_FIXTURE_RE.test(fk)) laundryHits++
   }
   if (bathHits > 0) return 'bathroom'
-  if (laundryHits > 0) return 'laundry'
   if (kitchenHits > 0) return 'kitchen'
+  if (laundryHits > 0) return 'laundry'
   return null
 }
 

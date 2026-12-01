@@ -190,9 +190,22 @@ export function planFurnishingsAutoPopulate(
     if (n.type === 'plumbing:fixture') {
       const pos = Array.isArray(n.position) ? n.position : null
       if (pos && typeof pos[0] === 'number' && typeof pos[2] === 'number') {
-        const fw = typeof n.widthM === 'number' && Number.isFinite(n.widthM) ? n.widthM : 0.75
-        const fd = typeof n.depthM === 'number' && Number.isFinite(n.depthM) ? n.depthM : 0.75
-        const fh = typeof n.heightM === 'number' && Number.isFinite(n.heightM) ? n.heightM : 0.9
+        const fk = String(n.fixtureKind ?? n.kind ?? '').toLowerCase()
+        const [defW, defD, defH]: [number, number, number] =
+          fk === 'bathtub' || fk === 'tub-shower-combo'
+            ? [1.62, 0.78, 0.65]
+            : fk === 'shower'
+              ? [1.15, 0.92, 2.05]
+              : fk === 'lavatory'
+                ? [0.85, 0.56, 0.86]
+                : fk === 'water-closet'
+                  ? [0.46, 0.72, 0.78]
+                  : fk === 'kitchen-sink' || fk === 'dishwasher' || fk === 'clothes-washer' || fk === 'laundry-sink'
+                    ? [0.72, 0.66, 0.88]
+                    : [0.75, 0.75, 0.9]
+        const fw = typeof n.widthM === 'number' && Number.isFinite(n.widthM) ? n.widthM : defW
+        const fd = typeof n.depthM === 'number' && Number.isFinite(n.depthM) ? n.depthM : defD
+        const fh = typeof n.heightM === 'number' && Number.isFinite(n.heightM) ? n.heightM : defH
         const lv = resolveNodeLevelId(nodes, n) ?? targetLevelId
         placedPrisms.push({
           levelId: lv,
@@ -561,7 +574,9 @@ export function planFurnishingsAutoPopulate(
     if (!spec) return false
     const insideRoom = (x: number, z: number): boolean => pointInPolygon2D(x, z, room.polygon)
     const count = Math.max(1, Math.min(12, Math.floor(dir.count ?? 1)))
-    const spacing = dir.spacingM ?? spec.widthM + 0.18
+    const effWidthM = typeof dir.widthM === 'number' && Number.isFinite(dir.widthM) ? dir.widthM : spec.widthM
+    const effDepthM = typeof dir.depthM === 'number' && Number.isFinite(dir.depthM) ? dir.depthM : spec.depthM
+    const spacing = dir.spacingM ?? effWidthM + 0.18
 
     let baseX = room.centroid[0]
     let baseZ = room.centroid[1]
@@ -577,7 +592,7 @@ export function planFurnishingsAutoPopulate(
     } else if (dir.wall && dir.wall !== 'center') {
       const wallAnchor = findRankedSolidWallsForRoom(room, anatomy.walls, dir.wall)[0]
       if (wallAnchor) {
-        const dist = dir.distanceFromWallM ?? (spec.isWallMounted ? 0.12 : spec.depthM / 2 + 0.14)
+        const dist = dir.distanceFromWallM ?? (spec.isWallMounted ? 0.12 : effDepthM / 2 + 0.14)
         const off = dir.offsetAlongWallM ?? 0
         tangX = -wallAnchor.inwardNz
         tangZ = wallAnchor.inwardNx
@@ -594,6 +609,7 @@ export function planFurnishingsAutoPopulate(
       const pz = baseZ + tangZ * shift
       if (!room.isOutdoor && !insideRoom(px, pz)) continue
       if (spec.nodeType === 'furnishings:plant') {
+        if (room.isOutdoor ? !includeExteriorLandscaping : !includeHouseplants) continue
         const ok = addPlant({
           levelId,
           kind: spec.kind,
@@ -621,7 +637,7 @@ export function planFurnishingsAutoPopulate(
         })
         if (ok) placedAny = true
       } else {
-        if (!includeInteriorFurniture && !spec.isFloorCovering) continue
+        if (spec.isFloorCovering ? !includeRugsAndDecor : !includeInteriorFurniture) continue
         const ok = addFurniture({
           levelId,
           kind: spec.kind,
@@ -650,8 +666,8 @@ export function planFurnishingsAutoPopulate(
       for (let di = 0; di < plan.items.length; di++) {
         placeBlueprintDirective(room, levelId, plan.items[di]!, 600 + idx * 31 + di * 13)
       }
-      if (plan.mode === 'blueprint-only') return
     }
+    if (plan?.mode === 'blueprint-only') return
 
     const cx = room.centroid[0]
     const cz = room.centroid[1]
@@ -993,21 +1009,25 @@ export function planFurnishingsAutoPopulate(
         }
       }
 
-      if (!placedBedWall) return
+      if (includeInteriorFurniture && !placedBedWall) return
 
-      const bNx = placedBedWall.inwardNx
-      const bNz = placedBedWall.inwardNz
-      const bYaw = placedBedWall.yawRad
+      const refWall = placedBedWall ?? wallCandidates[0]!
+      const refBedDist = placedBedSpec.depthM / 2 + 0.14
+      const refBedX = placedBedWall ? placedBedX : refWall.midX + refWall.inwardNx * refBedDist
+      const refBedZ = placedBedWall ? placedBedZ : refWall.midZ + refWall.inwardNz * refBedDist
+      const bNx = refWall.inwardNx
+      const bNz = refWall.inwardNz
+      const bYaw = refWall.yawRad
       const bFaceYaw = Math.atan2(-bNx, -bNz)
       const bTangX = -bNz
       const bTangZ = bNx
 
-      if (includeRugsAndDecor && insideRoom(placedBedX, placedBedZ)) {
+      if (includeRugsAndDecor && insideRoom(refBedX, refBedZ)) {
         addFurniture({
           levelId,
           kind: 'area-rug-rect',
-          x: placedBedX + bNx * 0.35,
-          z: placedBedZ + bNz * 0.35,
+          x: refBedX + bNx * 0.35,
+          z: refBedZ + bNz * 0.35,
           rotation: bYaw,
           roomName: room.name,
           widthM: Math.max(0.8, Math.min(2.74, room.widthM * 0.72)),
@@ -1015,49 +1035,51 @@ export function planFurnishingsAutoPopulate(
         })
       }
 
-      const nsOffset = placedBedSpec.widthM / 2 + 0.42
-      const nsDist = 0.34
-      for (const side of [-1, 1] as const) {
-        const nxPos = placedBedWall.midX + bNx * nsDist + bTangX * nsOffset * side
-        const nzPos = placedBedWall.midZ + bNz * nsDist + bTangZ * nsOffset * side
-        if (insideRoom(nxPos, nzPos)) {
-          const nightstandPlaced = addFurniture({
-            levelId,
-            kind: 'nightstand',
-            x: nxPos,
-            z: nzPos,
-            rotation: bYaw,
-            roomName: room.name,
-          })
-          if (nightstandPlaced && includeRugsAndDecor) {
-            addFurniture({
+      if (includeInteriorFurniture && placedBedWall) {
+        const nsOffset = placedBedSpec.widthM / 2 + 0.42
+        const nsDist = 0.34
+        for (const side of [-1, 1] as const) {
+          const nxPos = placedBedWall.midX + bNx * nsDist + bTangX * nsOffset * side
+          const nzPos = placedBedWall.midZ + bNz * nsDist + bTangZ * nsOffset * side
+          if (insideRoom(nxPos, nzPos)) {
+            const nightstandPlaced = addFurniture({
               levelId,
-              kind: 'table-lamp',
+              kind: 'nightstand',
               x: nxPos,
-              y: 0.58,
               z: nzPos,
               rotation: bYaw,
               roomName: room.name,
             })
+            if (nightstandPlaced && includeRugsAndDecor) {
+              addFurniture({
+                levelId,
+                kind: 'table-lamp',
+                x: nxPos,
+                y: 0.58,
+                z: nzPos,
+                rotation: bYaw,
+                roomName: room.name,
+              })
+            }
           }
         }
-      }
-      // Dresser opposite or adjacent if space allows
-      const dresserX = placedBedX + bNx * 2.15
-      const dresserZ = placedBedZ + bNz * 2.15
-      if (insideRoom(dresserX, dresserZ)) {
-        addFurniture({
-          levelId,
-          kind: 'dresser-6drawer',
-          x: dresserX,
-          z: dresserZ,
-          rotation: bFaceYaw,
-          roomName: room.name,
-        })
+        // Dresser opposite or adjacent if space allows
+        const dresserX = placedBedX + bNx * 2.15
+        const dresserZ = placedBedZ + bNz * 2.15
+        if (insideRoom(dresserX, dresserZ)) {
+          addFurniture({
+            levelId,
+            kind: 'dresser-6drawer',
+            x: dresserX,
+            z: dresserZ,
+            rotation: bFaceYaw,
+            roomName: room.name,
+          })
+        }
       }
       if (includeHouseplants) {
-        const px = placedBedX + bTangX * (placedBedSpec.widthM / 2 + 1.05)
-        const pz = placedBedZ + bTangZ * (placedBedSpec.widthM / 2 + 1.05)
+        const px = refBedX + bTangX * (placedBedSpec.widthM / 2 + 1.05)
+        const pz = refBedZ + bTangZ * (placedBedSpec.widthM / 2 + 1.05)
         if (insideRoom(px, pz)) {
           addPlant({
             levelId,
