@@ -5,6 +5,10 @@
  * Pure framework-free TypeScript: zero `three`, `react`, `@pascal-app/*`, or `next` imports.
  */
 
+import {
+  type PascalBomFragment,
+  createBomLine,
+} from '@kruschdev/pascal-mep-kernel/bom'
 import { csvCell, deriveDisplayDimensionsM, getFurnishingSpec } from './catalog'
 import {
   BUDGET_TIER_MULTIPLIER,
@@ -459,4 +463,41 @@ export function formatFurnishingsBomCsv(bom: FurnishingsBomResult): string {
   }
   lines.push(['', '', '', '', 'Grand Total', '', '', bom.grandTotalUsd.toFixed(2)].map(csvCell).join(','))
   return lines.join('\n')
+}
+
+/**
+ * Convert a `FurnishingsBomResult` into a canonical `@kruschdev/pascal-mep-kernel/bom` fragment (`pascal-bom/1.0`).
+ */
+export function toFurnishingsPascalBom(bom: FurnishingsBomResult): PascalBomFragment {
+  const lines = bom.lines.map((line) =>
+    createBomLine({
+      sourcePlugin: 'pascal-plugin-furnishings',
+      trade: 'furnishings',
+      category: line.domain,
+      costScope: 'finish-sku',
+      csiMasterFormat: line.csiDivision,
+      sku: line.sku,
+      manufacturer: line.brand,
+      name: line.label,
+      nominalCallout: line.finishSummary || line.domainLabel,
+      quantity: line.quantity,
+      unit: 'ea',
+      unitMaterialUsd: line.unitPriceUsd,
+      extendedMaterialUsd: line.extendedUsd,
+    }),
+  )
+
+  return {
+    plugin: 'pascal-plugin-furnishings',
+    pluginVersion: '0.1.0',
+    laborIncluded: false,
+    lines,
+  }
+}
+
+export function buildFurnishingsPascalBom(
+  nodes: Readonly<Record<string, SceneNodeLike>>,
+  options: Parameters<typeof buildFurnishingsBom>[1] = {},
+): PascalBomFragment {
+  return toFurnishingsPascalBom(buildFurnishingsBom(nodes, options))
 }
