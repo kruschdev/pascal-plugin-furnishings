@@ -8,6 +8,8 @@
 import {
   type PascalBomFragment,
   createBomLine,
+  applyCallerInjectedPartsToFragment,
+  type CallerInjectedPart,
 } from '@kruschdev/pascal-mep-kernel/bom'
 import { csvCell, deriveDisplayDimensionsM, getFurnishingSpec } from './catalog'
 import {
@@ -495,9 +497,17 @@ export function toFurnishingsPascalBom(bom: FurnishingsBomResult): PascalBomFrag
   }
 }
 
+export interface PascalBomBuildOptions {
+  readonly injectedParts?: readonly CallerInjectedPart[]
+}
+
 export function buildFurnishingsPascalBom(
   nodes: Readonly<Record<string, SceneNodeLike>>,
   options: Parameters<typeof buildFurnishingsBom>[1] = {},
+  bomOptions: PascalBomBuildOptions = {},
 ): PascalBomFragment {
-  return toFurnishingsPascalBom(buildFurnishingsBom(nodes, options))
+  const fragment = toFurnishingsPascalBom(buildFurnishingsBom(nodes, options))
+  return Array.isArray(bomOptions.injectedParts) && bomOptions.injectedParts.length > 0
+    ? applyCallerInjectedPartsToFragment(fragment, bomOptions.injectedParts)
+    : fragment
 }
