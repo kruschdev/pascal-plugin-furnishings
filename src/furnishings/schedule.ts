@@ -196,7 +196,7 @@ export function buildFurnishingsSchedule(
 
     if (node.type === 'furnishings:plant') {
       const matKey = String(node.maturity ?? 'mature') as PlantMaturity
-      const scale = PLANT_MATURITY_SCALE[matKey] ?? 1.0
+      const scale = Object.hasOwn(PLANT_MATURITY_SCALE, matKey) ? PLANT_MATURITY_SCALE[matKey] : 1.0
       const canopyR = Math.max(0.05, safeNum(node.canopyRadiusM, (spec?.widthM ?? 1.0) / 2))
       wM = canopyR * 2 * scale
       const isLinearPlant = kind === 'bush-hedge-row' || kind === 'plant-succulent-trough'
