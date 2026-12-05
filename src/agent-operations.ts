@@ -150,7 +150,11 @@ export const furnishingsAgentOperations = {
       ...safeInput,
       ...(levelId ? { levelId } : {}),
     })
-    if (plan.create.length === 0) {
+    if (
+      plan.create.length === 0 &&
+      plan.counts.roomsPreserved === 0 &&
+      plan.summary === 'No building level found in scene to stage furnishings.'
+    ) {
       refuse('level_not_found', 'No building level found in scene to stage furnishings.')
     }
 

@@ -10,3 +10,4 @@ assets/
 *.log
 .env
 .env.local
+.x-launch-work/

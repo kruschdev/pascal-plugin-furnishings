@@ -65,6 +65,14 @@ export const furnishingsAgentTools: PluginAgentTools = {
         includeRugsAndDecor: z.boolean().default(true),
         includeExteriorLandscaping: z.boolean().default(true),
         clearExisting: z.boolean().default(true),
+        preserveRooms: z
+          .array(z.string().min(1))
+          .optional()
+          .describe('Room IDs or room names (case-insensitive) to lock and keep untouched when clearing and regenerating.'),
+        targetRooms: z
+          .array(z.string().min(1))
+          .optional()
+          .describe('Optional allowlist of room IDs or room names to regenerate while keeping all other rooms and exterior untouched.'),
       },
       annotations: { destructiveHint: true, idempotentHint: false },
     },

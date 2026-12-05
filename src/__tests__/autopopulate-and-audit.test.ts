@@ -239,4 +239,140 @@ describe('Auto-Furnishing, Exterior Landscaping & Ergonomics/Clearance/AV/Botani
     const goodAudit = auditSceneFurnishings(goodScene)
     expect(goodAudit.findings.some((f) => f.code === 'FRN-CLR-03')).toBe(false)
   })
+
+  test('preserveRooms locks a room untouched while regenerating the rest of the house', () => {
+    const base = buildSampleHouseScene()
+    const initial = planFurnishingsAutoPopulate(base, {
+      stylePreset: 'mid-century',
+      season: 'summer',
+      clearExisting: true,
+    })
+    const populated: Record<string, SceneNodeLike> = { ...base }
+    for (const c of initial.create) {
+      populated[c.node.id] = c.node as unknown as SceneNodeLike
+    }
+    // Add an unlabelled manually-placed item inside Living Room (x=3, z=7.5) to verify 2D polygon containment
+    populated.frn_manual_keep = {
+      id: 'frn_manual_keep',
+      type: 'furnishings:item',
+      itemKind: 'armchair-accent',
+      name: 'Custom Heirloom Chair',
+      parentId: 'level_1',
+      position: [3, 0, 7.5],
+      rotation: 0,
+      widthM: 0.82,
+      depthM: 0.85,
+      heightM: 0.77,
+    }
+
+    const livingIdsBefore = initial.create
+      .filter((c) => c.node.type !== 'furnishings:assembly' && String(c.node.roomName ?? c.node.zoneName ?? '') === 'Living Room')
+      .map((c) => c.node.id)
+    expect(livingIdsBefore.length).toBeGreaterThan(0)
+
+    const regen = planFurnishingsAutoPopulate(populated, {
+      stylePreset: 'scandinavian',
+      season: 'autumn',
+      clearExisting: true,
+      preserveRooms: ['living room'],
+    })
+
+    expect(regen.counts.roomsPreserved).toBe(1)
+    expect(regen.counts.roomsStaged).toBe(3)
+    const deleted = new Set(regen.deleteIds)
+    // Locked Living Room items + unlabelled manual item inside Living Room must NOT be deleted
+    for (const id of livingIdsBefore) {
+      expect(deleted.has(id)).toBe(false)
+    }
+    expect(deleted.has('frn_manual_keep')).toBe(false)
+    // Unlocked rooms' items MUST be cleared and regenerated
+    const bedroomIdsBefore = initial.create
+      .filter((c) => String(c.node.roomName ?? c.node.zoneName ?? '') === 'Primary Bedroom')
+      .map((c) => c.node.id)
+    expect(bedroomIdsBefore.length).toBeGreaterThan(0)
+    for (const id of bedroomIdsBefore) {
+      expect(deleted.has(id)).toBe(true)
+    }
+    // No new items created in locked Living Room
+    const createdInLiving = regen.create.filter(
+      (c) => c.node.type !== 'furnishings:assembly' && String(c.node.roomName ?? c.node.zoneName ?? '') === 'Living Room',
+    )
+    expect(createdInLiving.length).toBe(0)
+  })
+
+  test('targetRooms regenerates only the specified room while preserving all other rooms and exterior plants', () => {
+    const base = buildSampleHouseScene()
+    const initial = planFurnishingsAutoPopulate(base, { stylePreset: 'mid-century', clearExisting: true })
+    const populated: Record<string, SceneNodeLike> = { ...base }
+    for (const c of initial.create) {
+      populated[c.node.id] = c.node as unknown as SceneNodeLike
+    }
+
+    const outdoorBefore = initial.create
+      .filter((c) => c.node.type === 'furnishings:plant' && c.node.placement === 'in-ground')
+      .map((c) => c.node.id)
+    expect(outdoorBefore.length).toBeGreaterThan(0)
+
+    const regen = planFurnishingsAutoPopulate(populated, {
+      stylePreset: 'industrial',
+      clearExisting: true,
+      targetRooms: ['z_office'],
+    })
+
+    expect(regen.counts.roomsStaged).toBe(1)
+    expect(regen.counts.roomsPreserved).toBe(3)
+    expect(regen.counts.outdoorPlants).toBe(0)
+    const deleted = new Set(regen.deleteIds)
+    // Exterior landscaping and non-target rooms must stay untouched
+    for (const id of outdoorBefore) {
+      expect(deleted.has(id)).toBe(false)
+    }
+    const officeCreated = regen.create.filter(
+      (c) => c.node.type !== 'furnishings:assembly' && String(c.node.roomName ?? c.node.zoneName ?? '') === 'Home Office',
+    )
+    expect(officeCreated.length).toBeGreaterThan(0)
+    // Assembly node is preserved during single-room targetRooms regen and summary omits exterior landscape
+    expect(regen.summary.includes('exterior landscape')).toBe(false)
+  })
+
+  test('audit-fix regressions: room-ID lock preserves wall-edge TVs, whitespace targetRooms does not wipe house', () => {
+    const base = buildSampleHouseScene()
+    const initial = planFurnishingsAutoPopulate(base, { stylePreset: 'mid-century', clearExisting: true })
+    const populated: Record<string, SceneNodeLike> = { ...base }
+    for (const c of initial.create) {
+      populated[c.node.id] = c.node as unknown as SceneNodeLike
+    }
+    // Wall-mounted TV sitting on exterior wall face (x=0.05, outside z_living polygon [0.15..6.85])
+    populated.frnav_wall_edge_tv = {
+      id: 'frnav_wall_edge_tv',
+      type: 'furnishings:electronics',
+      itemKind: 'tv-oled-wall',
+      name: 'Wall-Edge OLED TV',
+      parentId: 'level_1',
+      roomName: 'Living Room',
+      position: [0.05, 1.15, 7.5],
+      rotation: Math.PI / 2,
+      widthM: 1.45,
+      depthM: 0.06,
+      heightM: 0.83,
+    }
+
+    // Lock by room ID ('z_living') as the UI panel does — must still preserve wall-edge TV labelled 'Living Room'
+    const regen = planFurnishingsAutoPopulate(populated, {
+      stylePreset: 'scandinavian',
+      clearExisting: true,
+      preserveRooms: ['z_living'],
+    })
+    expect(regen.deleteIds.includes('frnav_wall_edge_tv')).toBe(false)
+
+    // Whitespace-only targetRooms must NOT silently fall back to wiping the entire house
+    const blankTarget = planFurnishingsAutoPopulate(populated, {
+      stylePreset: 'scandinavian',
+      clearExisting: true,
+      targetRooms: ['   '],
+    })
+    expect(blankTarget.deleteIds.length).toBe(0)
+    expect(blankTarget.counts.roomsPreserved).toBe(4)
+    expect(blankTarget.counts.roomsStaged).toBe(0)
+  })
 })

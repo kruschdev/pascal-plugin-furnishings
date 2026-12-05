@@ -33,6 +33,7 @@ interface FurnishingsUiState {
   scheduleTab: FurnishingsScheduleTab
   markupPct: number
   salesTaxPct: number
+  lockedRooms: string[]
   setStylePreset: (v: StylePreset) => void
   setBudgetTier: (v: BudgetTier) => void
   setSeason: (v: PlantSeason) => void
@@ -50,6 +51,8 @@ interface FurnishingsUiState {
   setScheduleTab: (t: FurnishingsScheduleTab) => void
   setMarkupPct: (v: number) => void
   setSalesTaxPct: (v: number) => void
+  toggleLockedRoom: (roomId: string) => void
+  clearLockedRooms: () => void
 }
 
 function clampPct(v: number, max = 200): number {
@@ -74,6 +77,7 @@ export const useFurnishingsUi = create<FurnishingsUiState>((set) => ({
   scheduleTab: 'rooms',
   markupPct: 0,
   salesTaxPct: 0,
+  lockedRooms: [],
   setStylePreset: (stylePreset) => set({ stylePreset }),
   setBudgetTier: (budgetTier) => set({ budgetTier }),
   setSeason: (season) => set({ season }),
@@ -91,4 +95,11 @@ export const useFurnishingsUi = create<FurnishingsUiState>((set) => ({
   setScheduleTab: (scheduleTab) => set({ scheduleTab }),
   setMarkupPct: (markupPct) => set({ markupPct: clampPct(markupPct, 200) }),
   setSalesTaxPct: (salesTaxPct) => set({ salesTaxPct: clampPct(salesTaxPct, 25) }),
+  toggleLockedRoom: (roomId) =>
+    set((state) => ({
+      lockedRooms: state.lockedRooms.includes(roomId)
+        ? state.lockedRooms.filter((id) => id !== roomId)
+        : [...state.lockedRooms, roomId],
+    })),
+  clearLockedRooms: () => set({ lockedRooms: [] }),
 }))

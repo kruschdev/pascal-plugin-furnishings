@@ -1,9 +1,11 @@
 # Pascal Plugin Furnishings (`@kruschdev/pascal-plugin-furnishings`)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-sky.svg)](./LICENSE)
+[![npm version](https://img.shields.io/npm/v/@kruschdev/pascal-plugin-furnishings?color=38bdf8)](https://www.npmjs.com/package/@kruschdev/pascal-plugin-furnishings)
 [![Pascal Plugin API v1](https://img.shields.io/badge/Pascal_Plugin_API-v1-38bdf8.svg)](https://github.com/pascalorg/editor)
 [![Kernel](https://img.shields.io/badge/Kernel-%40kruschdev%2Fpascal--mep--kernel-a78bfa.svg)](https://github.com/kruschdev/pascal-mep-kernel)
 [![3D CAD Models](https://img.shields.io/badge/MIT_3D_CAD_Models-86_.glb-22c55e.svg)](#all-7-covered-domains-86-non-cabinetry-items)
+[![Tests](https://img.shields.io/badge/Tests-82%2F82_(17%2C320_assertions)-10b981.svg)](#commands)
 
 An open-source, MIT-licensed **FF&E, Consumer Electronics/AV/Workstations, Architectural Lighting, Soft Goods, Outdoor Living, and Procedural Botanicals & Landscape Plants** plugin for [Pascal Editor](https://github.com/pascalorg/editor).
 
@@ -45,7 +47,8 @@ I built `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`
   - `FRN-AV-01` / `FRN-AV-02`: TV viewing distance (THX/SMPTE FOV), eye-level mounting height, and L/R stereo speaker symmetry checks.
   - `FRN-ELC-01` / `FRN-ELC-02`: Room plug-in AV/workstation load aggregation (`> 1440W` 80% 15A branch circuit warning) and receptacle proximity check against `krusch:electrical`.
   - `FRN-BOT-01` / `FRN-BOT-02` / `FRN-BOT-03`: Exterior tree-to-foundation root clearance, outdoor-tree-indoors detection, and tree canopy crowding.
-- **5-Tab FF&E & Landscape Schedule + CSI Div 12 / 23 / 26 / 27 / 32 Priced BOM (`FurnishingsScheduleView`)**: Room staging breakdown, electrical load handoff table for `krusch:electrical`, botanical species schedule, interactive audit diagnostics, and formula-safe CSV exports (`csvCell`).
+- **5-Tab FF&E & Landscape Schedule + Unified `pascal-bom/1.1` CSI Div 12 / 23 / 26 / 27 / 32 Priced BOM (`FurnishingsScheduleView`)**: Room staging breakdown, electrical load handoff table for `krusch:electrical`, botanical species schedule, interactive audit diagnostics, and formula-safe CSV exports (`csvCell`).
+- **Spatial Grounding & 7-Axis Staging Diversity (`furnishings_compile_render_prompt` & `furnishings_check_directions_diversity`)**: Right-handed Pascal `(x, -z)` wall-elevation projection with Liang-Barsky continuous-wall room clipping, solid-wall invariants, tight-room scale locks, and 7-axis staging diversity + Jaccard duplicate guards.
 
 ## Subpath Exports & Entry Boundary Purity
 
@@ -53,9 +56,9 @@ I built `@kruschdev/pascal-plugin-furnishings` (`pluginId: 'krusch:furnishings'`
 |---|---|---|
 | `@kruschdev/pascal-plugin-furnishings` | Full Pascal Editor plugin, left-rail panel, 5-tab schedule view, live inspector, chat cards | Browser + `@pascal-app/editor` |
 | `@kruschdev/pascal-plugin-furnishings/render` | Read-only 3D/2D node renderer manifest (`furnishingsRenderPlugin`) | Zero `@pascal-app/editor` or `next` |
-| `@kruschdev/pascal-plugin-furnishings/furnishings` | Pure 86-item catalog, anatomy adapter, auto-furnisher, audit engine, schedule & CSI BOM + CSV | Zero React, Three.js, or `@pascal-app/*` |
+| `@kruschdev/pascal-plugin-furnishings/furnishings` | Pure 86-item catalog, anatomy adapter, auto-furnisher, spatial grounding, audit engine, schedule & `pascal-bom/1.1` CSI BOM + CSV | Zero React, Three.js, or `@pascal-app/*` |
 | `@kruschdev/pascal-plugin-furnishings/cad` | 86 procedural MIT Three.js CAD builders + per-build memoized PBR material pool | Zero React or `@pascal-app/*` |
-| `@kruschdev/pascal-plugin-furnishings/agent-tools` | 8 pure Zod tool contracts for Pascal AI Chat & MCP | Zero React, Three.js, or `@pascal-app/editor` |
+| `@kruschdev/pascal-plugin-furnishings/agent-tools` | 10 pure Zod tool contracts for Pascal AI Chat & MCP | Zero React, Three.js, or `@pascal-app/editor` |
 | `@kruschdev/pascal-plugin-furnishings/agent-operations` | Pure headless scene operations returning `{ result, changes }` | Zero React, Three.js, or `@pascal-app/editor` |
 
 ## Commands

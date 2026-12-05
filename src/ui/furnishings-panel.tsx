@@ -16,6 +16,7 @@ import {
   buildFurnishingsBom,
   buildFurnishingsSchedule,
   classifyRoomStagingKind,
+  extractBuildingFurnishingsAnatomy,
   searchFurnishingsCatalog,
 } from '../furnishings'
 import {
@@ -82,6 +83,7 @@ export default function FurnishingsHostPanel() {
     placeRotDeg,
     markupPct,
     salesTaxPct,
+    lockedRooms,
     setStylePreset,
     setBudgetTier,
     setSeason,
@@ -96,6 +98,8 @@ export default function FurnishingsHostPanel() {
     setPlaceX,
     setPlaceZ,
     setPlaceRotDeg,
+    toggleLockedRoom,
+    clearLockedRooms,
   } = useFurnishingsUi()
 
   const [statusMsg, setStatusMsg] = useState<string>('')
@@ -173,6 +177,19 @@ export default function FurnishingsHostPanel() {
     [sceneRec, markupPct, salesTaxPct, schedule],
   )
   const audit = useMemo(() => auditSceneFurnishings(sceneRec), [sceneRec])
+  const detectedRooms = useMemo(() => extractBuildingFurnishingsAnatomy(sceneRec, null).rooms, [sceneRec])
+  const activeLockedRooms = useMemo(() => {
+    const validIds = new Set(detectedRooms.map((r) => r.id))
+    return lockedRooms.filter((id) => validIds.has(id))
+  }, [detectedRooms, lockedRooms])
+  const duplicateRoomNames = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const r of detectedRooms) {
+      const k = r.name.trim().toLowerCase()
+      counts.set(k, (counts.get(k) ?? 0) + 1)
+    }
+    return new Set([...counts.entries()].filter(([, c]) => c > 1).map(([k]) => k))
+  }, [detectedRooms])
 
   const syncAssemblySettings = (
     patch: Partial<{
@@ -222,6 +239,7 @@ export default function FurnishingsHostPanel() {
           includeRugsAndDecor,
           includeExteriorLandscaping,
           clearExisting: true,
+          ...(activeLockedRooms.length > 0 ? { preserveRooms: activeLockedRooms } : {}),
         },
         { activeLevelId: levelId } as Parameters<typeof furnishingsAgentOperations.furnishings_autopopulate>[2],
       )
@@ -495,6 +513,62 @@ export default function FurnishingsHostPanel() {
             Exterior Trees, Bushes & Privacy Hedges
           </label>
         </div>
+        {detectedRooms.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5, opacity: 0.8 }}>
+              <span>Lock Rooms to Keep ({activeLockedRooms.length})</span>
+              {activeLockedRooms.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearLockedRooms}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    color: '#38bdf8',
+                    fontSize: 10.5,
+                    cursor: 'pointer',
+                    padding: 0,
+                  }}
+                >
+                  Unlock all
+                </button>
+              )}
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+              {detectedRooms.map((room) => {
+                const locked = activeLockedRooms.includes(room.id)
+                const isDup = duplicateRoomNames.has(room.name.trim().toLowerCase())
+                const levelNode = room.levelId ? sceneRec[room.levelId] : undefined
+                const levelTag =
+                  isDup && typeof levelNode?.name === 'string' && levelNode.name.trim()
+                    ? ` (${levelNode.name.trim()})`
+                    : ''
+                return (
+                  <button
+                    key={room.id}
+                    type="button"
+                    onClick={() => toggleLockedRoom(room.id)}
+                    style={{
+                      padding: '3px 7px',
+                      borderRadius: 999,
+                      fontSize: 10.5,
+                      cursor: 'pointer',
+                      border: locked
+                        ? '1px solid rgba(251, 191, 36, 0.7)'
+                        : '1px solid var(--border, rgba(255,255,255,0.16))',
+                      background: locked ? 'rgba(251, 191, 36, 0.16)' : 'rgba(255,255,255,0.04)',
+                      color: locked ? '#fde68a' : 'inherit',
+                      fontWeight: locked ? 700 : 400,
+                    }}
+                    title={locked ? 'Locked: kept untouched on regenerate' : 'Click to lock this room'}
+                  >
+                    {locked ? '🔒 ' : ''}{room.name}{levelTag}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
         <div style={{ display: 'flex', gap: 6 }}>
           <button
             type="button"

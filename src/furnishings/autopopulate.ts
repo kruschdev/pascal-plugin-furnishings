@@ -54,6 +54,10 @@ export type FurnishingsAutoPopulateOptions = {
   readonly includeRugsAndDecor?: boolean
   readonly includeExteriorLandscaping?: boolean
   readonly clearExisting?: boolean
+  /** Room IDs or room names (case-insensitive) to keep untouched when clearing and regenerating. */
+  readonly preserveRooms?: readonly string[]
+  /** Optional allowlist of room IDs or room names to regenerate (other rooms and exterior stay untouched). */
+  readonly targetRooms?: readonly string[]
 }
 
 export type PlannedNodeCreate = {
@@ -71,6 +75,7 @@ export type FurnishingsAutoPopulatePlan = {
     readonly indoorPlants: number
     readonly outdoorPlants: number
     readonly roomsStaged: number
+    readonly roomsPreserved: number
   }
 }
 
@@ -104,8 +109,51 @@ export function planFurnishingsAutoPopulate(
       summary: 'No building level found in scene to stage furnishings.',
       deleteIds: [],
       create: [],
-      counts: { furnitureItems: 0, electronicsItems: 0, indoorPlants: 0, outdoorPlants: 0, roomsStaged: 0 },
+      counts: { furnitureItems: 0, electronicsItems: 0, indoorPlants: 0, outdoorPlants: 0, roomsStaged: 0, roomsPreserved: 0 },
     }
+  }
+
+  const normalizeRoomKey = (raw: unknown): string =>
+    typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+  const rawPreserve = Array.isArray(options.preserveRooms) ? options.preserveRooms : []
+  const rawTargets = Array.isArray(options.targetRooms) ? options.targetRooms : null
+  const preserveSet = new Set(rawPreserve.map(normalizeRoomKey).filter((k) => k.length > 0))
+  const targetRoomSet = new Set((rawTargets ?? []).map(normalizeRoomKey).filter((k) => k.length > 0))
+  const hasTargetRooms = rawTargets !== null && rawTargets.length > 0
+  const roomMatchesSet = (room: (typeof anatomy.rooms)[number], set: ReadonlySet<string>): boolean =>
+    set.has(normalizeRoomKey(room.id)) || set.has(normalizeRoomKey(room.name))
+  const isRoomPreserved = (room: (typeof anatomy.rooms)[number]): boolean => {
+    if (roomMatchesSet(room, preserveSet)) return true
+    if (hasTargetRooms && !roomMatchesSet(room, targetRoomSet)) return true
+    return false
+  }
+  const allRoomsPreserved = anatomy.rooms.length > 0 && anatomy.rooms.every((r) => isRoomPreserved(r))
+  const isNodeInPreservedScope = (node: SceneNodeLike): boolean => {
+    if (preserveSet.size === 0 && !hasTargetRooms) return false
+    if (node.type === 'furnishings:assembly') return hasTargetRooms || allRoomsPreserved
+    const nodeLevelId = resolveNodeLevelId(nodes, node)
+    const sameLevelRooms = nodeLevelId
+      ? anatomy.rooms.filter((r) => r.levelId === nodeLevelId)
+      : anatomy.rooms
+    const pos = Array.isArray(node.position) ? node.position : null
+    if (pos && typeof pos[0] === 'number' && Number.isFinite(pos[0]) && typeof pos[2] === 'number' && Number.isFinite(pos[2])) {
+      const containing = findContainingRoom(pos[0], pos[2], sameLevelRooms)
+      if (containing) return isRoomPreserved(containing)
+    }
+    const labelKey = normalizeRoomKey(node.roomName ?? node.roomLabel ?? node.zoneName)
+    if (labelKey) {
+      // Match against anatomy rooms on this level first so locking by room ID (e.g. 'z_living')
+      // also preserves wall-edge items whose roomName is 'Living Room'
+      const matchedRoom = sameLevelRooms.find(
+        (r) => normalizeRoomKey(r.id) === labelKey || normalizeRoomKey(r.name) === labelKey,
+      )
+      if (matchedRoom) return isRoomPreserved(matchedRoom)
+      if (preserveSet.has(labelKey)) return true
+      if (hasTargetRooms) return !targetRoomSet.has(labelKey)
+      return false
+    }
+    // Exterior or unlabelled node: preserve when user is only regenerating explicit targetRooms
+    return hasTargetRooms
   }
 
   const deleteIds: string[] = []
@@ -113,6 +161,7 @@ export function planFurnishingsAutoPopulate(
     for (const n of Object.values(nodes)) {
       if (!MANAGED_TYPES.has(n.type)) continue
       if (options.levelId && !belongsToLevel(nodes, n, options.levelId)) continue
+      if (isNodeInPreservedScope(n)) continue
       deleteIds.push(n.id)
     }
   }
@@ -153,7 +202,7 @@ export function planFurnishingsAutoPopulate(
           })[0]!.id
       : targetLevelId
   const shouldStageExteriorLandscaping =
-    includeExteriorLandscaping && (!options.levelId || options.levelId === groundLevelId)
+    includeExteriorLandscaping && !hasTargetRooms && (!options.levelId || options.levelId === groundLevelId)
   const exteriorLevelId = groundLevelId && nodes[groundLevelId] ? groundLevelId : targetLevelId
 
   // 1. Assembly node (whole-building FF&E & Landscape staging configuration — avoid duplicates when clearExisting=false)
@@ -1352,9 +1401,15 @@ export function planFurnishingsAutoPopulate(
     }
   }
 
+  let roomsPreserved = 0
   for (let i = 0; i < anatomy.rooms.length; i++) {
+    const room = anatomy.rooms[i]!
+    if (isRoomPreserved(room)) {
+      roomsPreserved += 1
+      continue
+    }
     const beforeRoomCount = create.length
-    stageRoom(anatomy.rooms[i]!, i)
+    stageRoom(room, i)
     if (create.length > beforeRoomCount) roomsStaged += 1
   }
 
@@ -1459,8 +1514,10 @@ export function planFurnishingsAutoPopulate(
   }
 
   const totalPlaced = furnitureItems + electronicsItems + indoorPlants + outdoorPlants
+  const preservedNote = roomsPreserved > 0 ? `, preserved ${roomsPreserved} locked room(s)` : ''
+  const exteriorNote = shouldStageExteriorLandscaping ? ' and exterior landscape' : ''
   return {
-    summary: `Staged ${roomsStaged} room(s) and exterior landscape (${palette.label}, ${season}): ${furnitureItems} furniture/decor, ${electronicsItems} TV/audio/computer, ${indoorPlants} indoor plants, ${outdoorPlants} outdoor trees & bushes (${totalPlaced} total).`,
+    summary: `Staged ${roomsStaged} room(s)${preservedNote}${exteriorNote} (${palette.label}, ${season}): ${furnitureItems} furniture/decor, ${electronicsItems} TV/audio/computer, ${indoorPlants} indoor plants, ${outdoorPlants} outdoor trees & bushes (${totalPlaced} total).`,
     deleteIds,
     create,
     counts: {
@@ -1469,6 +1526,7 @@ export function planFurnishingsAutoPopulate(
       indoorPlants,
       outdoorPlants,
       roomsStaged,
+      roomsPreserved,
     },
   }
 }
