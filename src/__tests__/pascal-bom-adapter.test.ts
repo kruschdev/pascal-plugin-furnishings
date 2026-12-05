@@ -13,8 +13,8 @@ describe('pascal-plugin-furnishings BOM adapter regressions', () => {
         heightM: 2.5,
       },
     })
-    expect(sched.items.length).toBe(1)
-    expect(sched.items[0]?.dimensionsLabel).not.toContain('NaN')
+    expect(sched.rows.length).toBe(1)
+    expect(sched.rows[0]?.dimensionsLabel).not.toContain('NaN')
 
     const frag = buildFurnishingsPascalBom({
       p1: {
