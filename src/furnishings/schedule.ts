@@ -93,6 +93,7 @@ export type FurnishingsBomLine = {
   readonly quantity: number
   readonly unitPriceUsd: number
   readonly extendedUsd: number
+  readonly nodeIds?: readonly string[]
 }
 
 export type FurnishingsBomResult = {
@@ -333,39 +334,53 @@ export function buildFurnishingsBom(
     finishesByKind.set(r.kind, set)
   }
 
-  const grouped = new Map<string, FurnishingsBomLine>()
+  const grouped = new Map<string, { line: FurnishingsBomLine; nodeIds: Set<string> }>()
   for (const r of schedule.rows) {
     const key = `${r.csiDivision}|${r.kind}|${r.sku}|${r.brand}|${r.finishSummary}|${r.unitPriceUsd}`
+    const trimmedNodeId = typeof r.nodeId === 'string' ? r.nodeId.trim() : ''
     const prev = grouped.get(key)
     if (prev) {
-      const nextQty = prev.quantity + r.quantity
-      grouped.set(key, {
-        ...prev,
+      const nextQty = prev.line.quantity + r.quantity
+      if (trimmedNodeId.length > 0) {
+        prev.nodeIds.add(trimmedNodeId)
+      }
+      prev.line = {
+        ...prev.line,
         quantity: nextQty,
-        extendedUsd: round2(nextQty * prev.unitPriceUsd),
-      })
+        extendedUsd: round2(nextQty * prev.line.unitPriceUsd),
+      }
     } else {
       const hasDistinctFinishes = (finishesByKind.get(r.kind)?.size ?? 0) > 1
       const label = hasDistinctFinishes && r.finishSummary ? `${r.label} (${r.finishSummary})` : r.label
+      const nodeIds = new Set<string>()
+      if (trimmedNodeId.length > 0) {
+        nodeIds.add(trimmedNodeId)
+      }
       grouped.set(key, {
-        csiDivision: r.csiDivision,
-        domain: r.domain,
-        domainLabel: r.domainLabel,
-        kind: r.kind,
-        label,
-        finishSummary: r.finishSummary,
-        sku: r.sku,
-        brand: r.brand,
-        quantity: r.quantity,
-        unitPriceUsd: r.unitPriceUsd,
-        extendedUsd: r.extendedPriceUsd,
+        line: {
+          csiDivision: r.csiDivision,
+          domain: r.domain,
+          domainLabel: r.domainLabel,
+          kind: r.kind,
+          label,
+          finishSummary: r.finishSummary,
+          sku: r.sku,
+          brand: r.brand,
+          quantity: r.quantity,
+          unitPriceUsd: r.unitPriceUsd,
+          extendedUsd: r.extendedPriceUsd,
+        },
+        nodeIds,
       })
     }
   }
 
-  const lines = [...grouped.values()].sort(
-    (a, b) => a.csiDivision.localeCompare(b.csiDivision) || a.label.localeCompare(b.label),
-  )
+  const lines: FurnishingsBomLine[] = [...grouped.values()]
+    .map(({ line, nodeIds }) => ({
+      ...line,
+      ...(nodeIds.size > 0 ? { nodeIds: [...nodeIds] } : {}),
+    }))
+    .sort((a, b) => a.csiDivision.localeCompare(b.csiDivision) || a.label.localeCompare(b.label))
 
   const byCsiDivision: Record<string, number> = {}
   let subtotalUsd = 0
@@ -486,6 +501,7 @@ export function toFurnishingsPascalBom(bom: FurnishingsBomResult): PascalBomFrag
       unit: 'ea',
       unitMaterialUsd: line.unitPriceUsd,
       extendedMaterialUsd: line.extendedUsd,
+      ...(line.nodeIds && line.nodeIds.length > 0 ? { nodeIds: line.nodeIds } : {}),
     }),
   )
 
