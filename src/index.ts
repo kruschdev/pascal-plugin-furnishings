@@ -83,7 +83,7 @@ export const furnishingsHostPanel: EditorHostPanel = {
     'Stage complete interiors and exterior landscapes on top of @kruschdev/pascal-mep-kernel with zero external server required: seating, tables, desks, beds, freestanding storage, OLED TVs, surround audio, workstations, rugs, architectural lighting & HVAC grates, patio living, and seasonal trees/bushes/plants with ergonomics/clearance/AV/electrical audits and CSI Div 12/23/26/27/32 BOMs.',
   category: 'Architecture & Interiors',
   creator: {
-    name: 'Kevin Ruschman (@kruschdev)',
+    name: '@kruschdev',
     url: 'https://github.com/kruschdev',
   },
   pluginUrl: 'https://github.com/kruschdev/pascal-plugin-furnishings',

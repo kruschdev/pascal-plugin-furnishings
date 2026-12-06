@@ -71,4 +71,4 @@ bun run export:cad   # Export all 86 clean-room binary .glb models into assets/c
 
 ## License
 
-MIT. Created by Kevin Ruschman ([@kruschdev](https://github.com/kruschdev)).
+MIT. Created by [@kruschdev](https://github.com/kruschdev).
