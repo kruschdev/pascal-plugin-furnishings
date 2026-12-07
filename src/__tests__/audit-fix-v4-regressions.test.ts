@@ -606,7 +606,7 @@ describe('Audit-Fix v4 Regressions (FRN-B1..B7, FRN-O1..O5, FRN-C1..C2)', () => 
     expect(checkEntrySrc).toContain('^@pascal-app\\/')
 
     const archDoc = fs.readFileSync(path.join(rootDir, 'docs/ARCHITECTURE.md'), 'utf8')
-    expect(archDoc).toContain('14-rule')
+    expect(archDoc).toContain('15-rule')
     expect(archDoc).toContain('CSI Div 12/23/26/27/32')
 
     const walkSrc = fs.readFileSync(path.join(rootDir, 'scripts/render-walkthrough-video.ts'), 'utf8')

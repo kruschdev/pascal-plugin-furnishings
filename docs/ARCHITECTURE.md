@@ -7,9 +7,9 @@ src/
 ├── furnishings/          # Layer 1: Pure framework-free TS (zero React, Three.js, @pascal-app/*)
 │   ├── types.ts          # Canonical enums, style presets, finish & botanical palettes
 │   ├── catalog.ts        # 86 curated non-cabinetry item specs across 7 domains + search/swap/CSV/URL guards
-│   ├── geometry.ts       # @kruschdev/pascal-mep-kernel/anatomy adapter (rooms, walls, doors, outlets, yard)
+│   ├── geometry.ts       # @kruschdev/pascal-mep-kernel/anatomy adapter + door/plumbing/obstacle keepout prisms
 │   ├── autopopulate.ts   # Room- & site-aware auto-furnisher + exterior landscaper
-│   ├── audit.ts          # 14-rule ergonomics, clearance, AV acoustics, electrical & botanical auditor
+│   ├── audit.ts          # 15-rule ergonomics, clearance (incl. FRN-CLR-06 shower/plumbing), AV, electrical & botanical auditor
 │   ├── schedule.ts       # Room staging, electrical load handoff, botanical schedule & CSI Div 12/23/26/27/32 BOM
 │   └── index.ts
 ├── cad/                  # Layer 2: Procedural Three.js CAD engine (zero React, @pascal-app/*)
