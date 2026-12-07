@@ -375,4 +375,371 @@ describe('Auto-Furnishing, Exterior Landscaping & Ergonomics/Clearance/AV/Botani
     expect(blankTarget.counts.roomsPreserved).toBe(4)
     expect(blankTarget.counts.roomsStaged).toBe(0)
   })
+
+  test('non-blocking clearance rules: blocks shower/plumbing entry (FRN-CLR-06), full door swing (FRN-CLR-02), and AV/plant/millwork overlap (FRN-CLR-01)', () => {
+    const base = buildSampleHouseScene()
+    const scene: Record<string, SceneNodeLike> = {
+      ...base,
+      door_front: {
+        id: 'door_front',
+        type: 'door',
+        name: 'Front Entry Door',
+        parentId: 'w_south',
+        position: [3.5, 1.05, 0],
+        width: 0.914,
+        height: 2.1,
+      },
+      // Walk-in shower facing +Z (front entry at z = 1.0 + 0.46 = 1.46, 24" access zone to z = 2.07)
+      plb_shower: {
+        id: 'plb_shower',
+        type: 'plumbing:fixture',
+        fixtureKind: 'shower',
+        name: 'Primary Walk-In Shower',
+        parentId: 'level_1',
+        position: [1.5, 0, 1.0],
+        rotation: 0,
+        widthM: 1.15,
+        depthM: 0.92,
+        heightM: 2.05,
+      },
+      // Chair blocking shower's 24" entry zone (not inside shower body, but blocking step-in!)
+      chair_blocking_shower: {
+        id: 'chair_blocking_shower',
+        type: 'furnishings:item',
+        itemKind: 'armchair-accent',
+        name: 'Blocking Accent Chair',
+        parentId: 'level_1',
+        roomName: 'Primary Bath',
+        position: [1.5, 0, 1.85],
+        rotation: 0,
+        widthM: 0.72,
+        depthM: 0.72,
+        heightM: 0.82,
+      },
+      // Bath mat (floor covering) directly in front of shower MUST be allowed!
+      bath_mat_allowed: {
+        id: 'bath_mat_allowed',
+        type: 'furnishings:item',
+        itemKind: 'area-rug-rect',
+        name: 'Woven Bath Mat',
+        parentId: 'level_1',
+        roomName: 'Primary Bath',
+        position: [1.5, 0, 1.85],
+        rotation: 0,
+        widthM: 0.85,
+        depthM: 0.55,
+        heightM: 0.018,
+      },
+      // Soundbar placed at exact same Y/position as wall-mounted OLED TV -> FRN-CLR-01!
+      tv_wall: {
+        id: 'tv_wall',
+        type: 'furnishings:electronics',
+        itemKind: 'tv-oled-wall',
+        name: '65" OLED TV',
+        parentId: 'level_1',
+        roomName: 'Living Room',
+        position: [0.22, 1.25, 7.5],
+        rotation: Math.PI / 2,
+        widthM: 1.45,
+        depthM: 0.06,
+        heightM: 0.83,
+      },
+      soundbar_in_tv: {
+        id: 'soundbar_in_tv',
+        type: 'furnishings:electronics',
+        itemKind: 'soundbar-dolby',
+        name: 'Overlapping Soundbar',
+        parentId: 'level_1',
+        roomName: 'Living Room',
+        position: [0.22, 1.25, 7.5],
+        rotation: Math.PI / 2,
+        widthM: 1.14,
+        depthM: 0.12,
+        heightM: 0.08,
+      },
+      // Potted indoor plant overlapping an armchair -> FRN-CLR-01!
+      armchair_ok: {
+        id: 'armchair_ok',
+        type: 'furnishings:item',
+        itemKind: 'armchair-accent',
+        name: 'Living Accent Chair',
+        parentId: 'level_1',
+        roomName: 'Living Room',
+        position: [4.0, 0, 7.5],
+        rotation: 0,
+        widthM: 0.82,
+        depthM: 0.84,
+        heightM: 0.84,
+      },
+      plant_in_chair: {
+        id: 'plant_in_chair',
+        type: 'furnishings:plant',
+        plantKind: 'plant-snake-planter',
+        placement: 'potted',
+        name: 'Colliding Snake Plant',
+        parentId: 'level_1',
+        zoneName: 'Living Room',
+        position: [4.1, 0, 7.5],
+        rotation: 0,
+        canopyRadiusM: 0.25,
+        heightM: 0.95,
+      },
+      // Kitchen island counter-slab overlapped by a dresser -> FRN-CLR-01!
+      island_slab: {
+        id: 'island_slab',
+        type: 'surfaces:counter-slab',
+        name: 'Kitchen Island',
+        parentId: 'level_1',
+        position: [9.0, 0.914, 7.5],
+        rotation: 0,
+        widthM: 2.0,
+        depthM: 1.0,
+        thicknessM: 0.04,
+      },
+      dresser_in_island: {
+        id: 'dresser_in_island',
+        type: 'furnishings:item',
+        itemKind: 'dresser-6drawer',
+        name: 'Colliding Dresser',
+        parentId: 'level_1',
+        roomName: 'Kitchen',
+        position: [9.0, 0, 7.5],
+        rotation: 0,
+        widthM: 1.2,
+        depthM: 0.48,
+        heightM: 0.84,
+      },
+      // Bar stool tucked under island overhang MUST be allowed!
+      stool_at_island: {
+        id: 'stool_at_island',
+        type: 'furnishings:item',
+        itemKind: 'bar-stool',
+        name: 'Island Counter Stool',
+        parentId: 'level_1',
+        roomName: 'Kitchen',
+        position: [9.0, 0, 8.05],
+        rotation: Math.PI,
+        widthM: 0.46,
+        depthM: 0.48,
+        heightM: 0.86,
+      },
+      // Item placed 0.72m inside the front door swing arc (door_front at x=3.5, z=10, width=0.95) -> FRN-CLR-02!
+      table_in_door_swing: {
+        id: 'table_in_door_swing',
+        type: 'furnishings:item',
+        itemKind: 'console-table',
+        name: 'Door-Blocking Console',
+        parentId: 'level_1',
+        roomName: 'Living Room',
+        position: [3.5, 0, 9.25],
+        rotation: 0,
+        widthM: 1.0,
+        depthM: 0.36,
+        heightM: 0.78,
+      },
+    }
+
+    const audit = auditSceneFurnishings(scene)
+    expect(audit.passed).toBe(false)
+    // Shower entry blocked by chair, NOT by bath mat
+    expect(audit.findings.some((f) => f.code === 'FRN-CLR-06' && f.nodeId === 'chair_blocking_shower')).toBe(true)
+    expect(audit.findings.some((f) => f.code === 'FRN-CLR-06' && f.nodeId === 'bath_mat_allowed')).toBe(false)
+    // Soundbar inside TV caught
+    expect(
+      audit.findings.some(
+        (f) => f.code === 'FRN-CLR-01' && (f.nodeId === 'tv_wall' || f.nodeId === 'soundbar_in_tv'),
+      ),
+    ).toBe(true)
+    // Potted indoor plant overlapping armchair caught
+    expect(
+      audit.findings.some(
+        (f) => f.code === 'FRN-CLR-01' && (f.nodeId === 'armchair_ok' || f.nodeId === 'plant_in_chair'),
+      ),
+    ).toBe(true)
+    // Dresser overlapping island counter-slab caught, bar stool tucked under island allowed
+    expect(audit.findings.some((f) => f.code === 'FRN-CLR-01' && f.nodeId === 'dresser_in_island')).toBe(true)
+    expect(audit.findings.some((f) => f.code === 'FRN-CLR-01' && f.nodeId === 'stool_at_island')).toBe(false)
+    // Full swinging door clearance caught
+    expect(audit.findings.some((f) => f.code === 'FRN-CLR-02' && f.nodeId === 'table_in_door_swing')).toBe(true)
+  })
+
+  test('Carbon /audit-fix regressions: elevated cabinet door/shower blocks, widthM:0 fallback to lengthM, elevated fixture yMax, drape exemption & AV dedupe', () => {
+    const base = buildSampleHouseScene()
+    const scene: Record<string, SceneNodeLike> = {
+      ...base,
+      door_front: {
+        id: 'door_front',
+        type: 'door',
+        name: 'Front Entry Door',
+        parentId: 'w_south',
+        position: [3.5, 1.05, 0],
+        width: 0.914,
+        height: 2.1,
+      },
+      // 1. Floating wall-hung cabinet at y=0.45..0.95 inside door_front swing arc -> FRN-CLR-02!
+      floating_cab_door: {
+        id: 'floating_cab_door',
+        type: 'catalog:sku-item',
+        name: 'Floating Entry Cabinet',
+        parentId: 'level_1',
+        position: [3.5, 0.45, 9.35],
+        rotation: 0,
+        widthM: 0.9,
+        depthM: 0.45,
+        heightM: 0.5,
+      },
+      // 2. Curtain drape flanking door jamb MUST be exempt from FRN-CLR-02
+      drape_at_door: {
+        id: 'drape_at_door',
+        type: 'furnishings:item',
+        itemKind: 'curtain-drape',
+        name: 'Entry Sidelight Drape',
+        parentId: 'level_1',
+        roomName: 'Living Room',
+        position: [4.0, 1.25, 9.85],
+        rotation: 0,
+        widthM: 0.3,
+        depthM: 0.08,
+        heightM: 2.4,
+      },
+      // 3. Counter-slab with widthM: 0 MUST fall back to lengthM: 2.4 (not collapse to 0.01m)
+      zero_w_counter: {
+        id: 'zero_w_counter',
+        type: 'surfaces:counter-slab',
+        name: 'Zero-Width-Field Vanity',
+        parentId: 'level_1',
+        position: [10.0, 0.86, 7.5],
+        rotation: 0,
+        widthM: 0,
+        lengthM: 2.4,
+        depthM: 0.6,
+        thicknessM: 0.04,
+      },
+      chair_hitting_zero_w_counter: {
+        id: 'chair_hitting_zero_w_counter',
+        type: 'furnishings:item',
+        itemKind: 'armchair-accent',
+        name: 'Chair Hitting 2.4m Counter Edge',
+        parentId: 'level_1',
+        roomName: 'Dining Room',
+        position: [10.9, 0, 7.5],
+        rotation: 0,
+        widthM: 0.6,
+        depthM: 0.6,
+        heightM: 0.8,
+      },
+      // 4. Elevated wall-hung lavatory (y=0.85, h=0.22 -> yMax=1.07) hit by floating cabinet at y=0.90 -> FRN-CLR-06!
+      wall_lav: {
+        id: 'wall_lav',
+        type: 'plumbing:fixture',
+        fixtureKind: 'lavatory',
+        name: 'Wall-Hung Basin',
+        parentId: 'level_1',
+        position: [1.5, 0.85, 1.5],
+        rotation: 0,
+        widthM: 0.8,
+        depthM: 0.5,
+        heightM: 0.22,
+      },
+      elevated_item_in_lav: {
+        id: 'elevated_item_in_lav',
+        type: 'furnishings:item',
+        itemKind: 'wall-art-framed',
+        name: 'Low-Hung Mirror In Basin',
+        parentId: 'level_1',
+        roomName: 'Home Office',
+        position: [1.5, 0.9, 1.5],
+        rotation: 0,
+        widthM: 0.6,
+        depthM: 0.1,
+        heightM: 0.6,
+      },
+      // 5. Two overlapping elevated non-wall non-desktop electronics at y=0.50 -> exactly 1 FRN-CLR-01 (no duplicate!)
+      sub_a: {
+        id: 'sub_a',
+        type: 'furnishings:electronics',
+        itemKind: 'subwoofer-cube',
+        name: 'Sub A',
+        parentId: 'level_1',
+        roomName: 'Living Room',
+        position: [2.0, 0.5, 7.0],
+        rotation: 0,
+        widthM: 0.4,
+        depthM: 0.4,
+        heightM: 0.4,
+      },
+      sub_b: {
+        id: 'sub_b',
+        type: 'furnishings:electronics',
+        itemKind: 'subwoofer-cube',
+        name: 'Sub B',
+        parentId: 'level_1',
+        roomName: 'Living Room',
+        position: [2.1, 0.5, 7.0],
+        rotation: 0,
+        widthM: 0.4,
+        depthM: 0.4,
+        heightM: 0.4,
+      },
+      // 6. Phase 4 delta: catalog:sku-item blocking a shower triggers FRN-CLR-06, while laundry counter over clothes-washer is exempt
+      shower_2c: {
+        id: 'shower_2c',
+        type: 'plumbing:fixture',
+        fixtureKind: 'shower',
+        name: 'Guest Shower',
+        parentId: 'level_1',
+        position: [12.0, 0, 1.5],
+        rotation: 0,
+        widthM: 1.0,
+        depthM: 0.9,
+        heightM: 2.05,
+      },
+      sku_blocking_shower: {
+        id: 'sku_blocking_shower',
+        type: 'catalog:sku-item',
+        name: 'Misplaced Linen Cabinet',
+        parentId: 'level_1',
+        position: [12.0, 0, 2.2],
+        rotation: 0,
+        widthM: 0.6,
+        depthM: 0.45,
+        heightM: 1.8,
+      },
+      washer_fixture: {
+        id: 'washer_fixture',
+        type: 'plumbing:fixture',
+        fixtureKind: 'clothes-washer',
+        name: 'Front-Load Washer',
+        parentId: 'level_1',
+        position: [8.5, 0, 1.5],
+        rotation: 0,
+        widthM: 0.7,
+        depthM: 0.7,
+        heightM: 0.88,
+      },
+      laundry_counter_over_washer: {
+        id: 'laundry_counter_over_washer',
+        type: 'surfaces:counter-slab',
+        name: 'Laundry Folding Counter',
+        parentId: 'level_1',
+        position: [8.5, 0.92, 1.5],
+        rotation: 0,
+        widthM: 1.5,
+        depthM: 0.72,
+        thicknessM: 0.04,
+      },
+    }
+
+    const audit = auditSceneFurnishings(scene)
+    expect(audit.findings.some((f) => f.code === 'FRN-CLR-02' && f.nodeId === 'floating_cab_door')).toBe(true)
+    expect(audit.findings.some((f) => f.code === 'FRN-CLR-02' && f.nodeId === 'drape_at_door')).toBe(false)
+    expect(audit.findings.some((f) => f.code === 'FRN-CLR-01' && f.nodeId === 'chair_hitting_zero_w_counter')).toBe(true)
+    expect(audit.findings.some((f) => f.code === 'FRN-CLR-06' && f.nodeId === 'elevated_item_in_lav')).toBe(true)
+    expect(audit.findings.some((f) => f.code === 'FRN-CLR-06' && f.nodeId === 'sku_blocking_shower')).toBe(true)
+    expect(audit.findings.some((f) => f.code === 'FRN-CLR-06' && f.nodeId === 'laundry_counter_over_washer')).toBe(false)
+    const subPairs = audit.findings.filter(
+      (f) => f.code === 'FRN-CLR-01' && (f.nodeId === 'sub_a' || f.nodeId === 'sub_b'),
+    )
+    expect(subPairs.length).toBe(1)
+  })
 })

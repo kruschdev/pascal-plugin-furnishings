@@ -10,7 +10,7 @@
  * Pure framework-free TypeScript: zero `three`, `react`, `@pascal-app/*`, or `next` imports.
  */
 
-import { createOrientedPrismY } from '@kruschdev/pascal-mep-kernel'
+import { createOrientedPrismY, extractNodeYawRad } from '@kruschdev/pascal-mep-kernel'
 import {
   type CanonicalWall,
   type TaggedOpeningPrism,
@@ -21,6 +21,7 @@ import {
   pointInPolygon2D,
   polygonAreaAndCentroid,
   polygonBounds2D,
+  resolveNodeLevelId,
 } from '@kruschdev/pascal-mep-kernel/anatomy'
 import {
   type BlueprintRoomFurnishingPlan,
@@ -748,6 +749,199 @@ export function orientedPrismsIntersect(
   }
 
   return true
+}
+
+export type PlumbingFixtureKeepout = {
+  readonly id: string
+  readonly levelId: string | null
+  readonly fixtureKind: string
+  readonly label: string
+  readonly bodyPrism: OrientedPrismY
+  readonly accessPrism: OrientedPrismY
+}
+
+export type ArchitecturalObstaclePrism = {
+  readonly id: string
+  readonly levelId: string | null
+  readonly obstacleKind: 'catalog-sku' | 'counter-slab'
+  readonly label: string
+  readonly isElevatedOnly: boolean
+  readonly prism: OrientedPrismY
+}
+
+/**
+ * Compute the oriented non-blocking clearance prism for a door opening.
+ *
+ * - Swinging hinged doors receive full swing / egress arc depth (`max(0.76m, 0.90 × openingWidth)`,
+ *   clamped <= 1.05m) perpendicular to the wall face so furnishings never block door operation,
+ *   with a tight `0.10m` jamb margin so adjacent wall furniture is not falsely rejected.
+ * - Sliding, pocket, barn, bi-fold, and wide overhead garage doors receive a `0.65m` clear
+ *   threshold approach zone on both sides.
+ */
+export function buildDoorClearancePrism(
+  dp: OrientedPrismY,
+  doorNode?: SceneNodeLike,
+): OrientedPrismY {
+  const openingWidth = Math.max(0.6, dp.lxMax - dp.lxMin)
+  const metaText = `${String(doorNode?.doorType ?? '')} ${String(doorNode?.swingDirection ?? '')} ${String(doorNode?.name ?? '')}`
+  const isNonSwinging =
+    /(pocket|sliding|barn|bifold|bi-fold|overhead|o\.h\.d\.)/i.test(metaText) ||
+    openingWidth >= 2.2
+  const alongPad = 0.1
+  const perpPad = isNonSwinging
+    ? 0.65
+    : Math.max(0.76, Math.min(1.05, openingWidth * 0.9))
+  return expandOpeningPrism(dp, alongPad, perpPad)
+}
+
+const SKIP_PLUMBING_KEEPOUT_RE =
+  /^(hose-bibb|cleanout|floor-drain|garbage-disposal|sump-pump|water-meter|backflow|prv|gas-meter)$/i
+
+/**
+ * Extract 3D body prisms AND front entry/access clearance zones (IPC 405.3.1 / IRC R307.1 / NKBA)
+ * for all interior plumbing fixtures (showers, tubs, toilets, vanities, sinks, washers, dishwashers).
+ *
+ * - Showers & tubs: `0.61m` (24") front step-in / door clearance along `+localZ`
+ * - Toilets, vanities, sinks, dishwashers, washers: `0.53m` (21") front access clearance along `+localZ`
+ */
+export function buildPlumbingFixtureKeepoutPrisms(
+  nodes: Readonly<Record<string, SceneNodeLike>>,
+  targetLevelId?: string | null,
+): readonly PlumbingFixtureKeepout[] {
+  const out: PlumbingFixtureKeepout[] = []
+  for (const n of Object.values(nodes)) {
+    if (n.visible === false || n.type !== 'plumbing:fixture') continue
+    const pos = Array.isArray(n.position) ? n.position : null
+    if (!pos || typeof pos[0] !== 'number' || typeof pos[2] !== 'number') continue
+    if (!Number.isFinite(pos[0]) || !Number.isFinite(pos[2])) continue
+    const fk = String(n.fixtureKind ?? n.kind ?? '').toLowerCase()
+    if (SKIP_PLUMBING_KEEPOUT_RE.test(fk)) continue
+    const lv = resolveNodeLevelId(nodes, n)
+    if (targetLevelId && lv && lv !== targetLevelId) continue
+
+    const [defW, defD, defH, accessDepthM]: [number, number, number, number] =
+      fk === 'bathtub'
+        ? [1.62, 0.78, 0.65, 0.61]
+        : fk === 'tub-shower-combo'
+          ? [1.62, 0.78, 2.05, 0.61]
+          : fk === 'shower'
+            ? [1.15, 0.92, 2.05, 0.61]
+            : fk === 'lavatory'
+              ? [0.85, 0.56, 0.86, 0.53]
+              : fk === 'water-closet'
+                ? [0.46, 0.72, 0.78, 0.53]
+                : fk === 'kitchen-sink' || fk === 'dishwasher' || fk === 'clothes-washer' || fk === 'laundry-sink'
+                  ? [0.72, 0.66, 0.88, 0.53]
+                  : [0.75, 0.75, 0.9, 0.45]
+
+    const posDim = (v: unknown): number | undefined =>
+      typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined
+    const py = typeof pos[1] === 'number' && Number.isFinite(pos[1]) && pos[1] > 0 ? pos[1] : 0
+    const fw = Math.max(0.01, posDim(n.widthM) ?? defW)
+    const fd = Math.max(0.01, posDim(n.depthM) ?? defD)
+    const fh = Math.max(0.01, posDim(n.heightM) ?? defH)
+    const yawRad = extractNodeYawRad(n.rotation)
+
+    const bodyPrism = createFurnishingPrismY({
+      centerX: pos[0],
+      centerZ: pos[2],
+      yawRad,
+      widthM: fw,
+      depthM: fd,
+      yMin: 0,
+      yMax: py + fh,
+    })
+    const accessPrism = createOrientedPrismY({
+      centerX: pos[0],
+      centerZ: pos[2],
+      cos: Math.cos(yawRad),
+      sin: -Math.sin(yawRad),
+      lxMin: -fw / 2,
+      lxMax: fw / 2,
+      lzMin: fd / 2,
+      lzMax: fd / 2 + accessDepthM,
+      yMin: 0,
+      yMax: Math.max(py + fh, 2.0),
+    })
+
+    out.push({
+      id: n.id,
+      levelId: lv,
+      fixtureKind: fk || 'fixture',
+      label: typeof n.name === 'string' && n.name.trim() ? n.name.trim() : fk || 'Plumbing Fixture',
+      bodyPrism,
+      accessPrism,
+    })
+  }
+  return out
+}
+
+/**
+ * Extract 3D prisms for built-in architectural obstacles (`catalog:sku-item` appliances/cabinets/soundbars
+ * and `surfaces:counter-slab` islands/counters/hearths) so furnishings never collide with millwork or appliances.
+ */
+export function buildArchitecturalObstaclePrisms(
+  nodes: Readonly<Record<string, SceneNodeLike>>,
+  targetLevelId?: string | null,
+): readonly ArchitecturalObstaclePrism[] {
+  const out: ArchitecturalObstaclePrism[] = []
+  for (const n of Object.values(nodes)) {
+    if (n.visible === false) continue
+    if (n.type !== 'catalog:sku-item' && n.type !== 'surfaces:counter-slab') continue
+    const pos = Array.isArray(n.position) ? n.position : null
+    if (!pos || typeof pos[0] !== 'number' || typeof pos[2] !== 'number') continue
+    if (!Number.isFinite(pos[0]) || !Number.isFinite(pos[2])) continue
+    const lv = resolveNodeLevelId(nodes, n)
+    if (targetLevelId && lv && lv !== targetLevelId) continue
+
+    const py = typeof pos[1] === 'number' && Number.isFinite(pos[1]) ? pos[1] : 0
+    const yawRad = extractNodeYawRad(n.rotation)
+    const posDim = (v: unknown): number | undefined =>
+      typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined
+
+    if (n.type === 'surfaces:counter-slab') {
+      const fw = Math.max(0.01, posDim(n.widthM) ?? posDim(n.lengthM) ?? 1.2)
+      const fd = Math.max(0.01, posDim(n.depthM) ?? 0.65)
+      const thick = Math.max(0.02, posDim(n.thicknessM) ?? 0.04)
+      out.push({
+        id: n.id,
+        levelId: lv,
+        obstacleKind: 'counter-slab',
+        label: typeof n.name === 'string' && n.name.trim() ? n.name.trim() : 'Counter / Hearth Slab',
+        isElevatedOnly: false,
+        prism: createFurnishingPrismY({
+          centerX: pos[0],
+          centerZ: pos[2],
+          yawRad,
+          widthM: fw,
+          depthM: fd,
+          yMin: 0,
+          yMax: Math.max(py + thick, 0.36),
+        }),
+      })
+    } else {
+      const fw = Math.max(0.01, posDim(n.widthM) ?? 0.75)
+      const fd = Math.max(0.01, posDim(n.depthM) ?? 0.65)
+      const fh = Math.max(0.01, posDim(n.heightM) ?? 0.9)
+      out.push({
+        id: n.id,
+        levelId: lv,
+        obstacleKind: 'catalog-sku',
+        label: typeof n.name === 'string' && n.name.trim() ? n.name.trim() : String(n.sku ?? 'Catalog Item'),
+        isElevatedOnly: py >= 2.0,
+        prism: createFurnishingPrismY({
+          centerX: pos[0],
+          centerZ: pos[2],
+          yawRad,
+          widthM: fw,
+          depthM: fd,
+          yMin: py,
+          yMax: py + fh,
+        }),
+      })
+    }
+  }
+  return out
 }
 
 export type { CanonicalWall }

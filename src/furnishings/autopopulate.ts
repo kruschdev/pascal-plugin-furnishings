@@ -23,6 +23,9 @@ import { buildFurnishingElectricalDemand, deriveDisplayDimensionsM, getFurnishin
 import {
   type FurnishingRoomAnalysis,
   type SolidWallAnchor,
+  buildArchitecturalObstaclePrisms,
+  buildDoorClearancePrism,
+  buildPlumbingFixtureKeepoutPrisms,
   createFurnishingPrismY,
   expandOpeningPrism,
   extractBuildingFurnishingsAnatomy,
@@ -235,48 +238,28 @@ export function planFurnishingsAutoPopulate(
   }
 
   // Track placed exact 3D oriented prisms to guarantee zero collisions.
-  // When `clearExisting` is false, seed surviving furnishings (including floor HVAC registers & wall-mounted items)
-  // so new items never overlap existing floor or wall placements.
+  // Seed plumbing fixtures (body + IPC/IRC front access clearance zones for showers, tubs, toilets, vanities, sinks),
+  // architectural obstacles (catalog appliances, cabinets, counter-slabs, hearths), and surviving furnishings
+  // so new items never block showers, fixtures, millwork, or existing floor/wall placements.
   const placedPrisms: Array<{ levelId: string; prism: OrientedPrismY }> = []
   const placedWallPrisms: Array<{ levelId: string; prism: OrientedPrismY }> = []
+
+  for (const kp of buildPlumbingFixtureKeepoutPrisms(nodes, options.levelId ?? null)) {
+    if (deletedSet.has(kp.id)) continue
+    const lv = kp.levelId ?? targetLevelId
+    placedPrisms.push({ levelId: lv, prism: kp.bodyPrism })
+    placedPrisms.push({ levelId: lv, prism: kp.accessPrism })
+    placedWallPrisms.push({ levelId: lv, prism: kp.bodyPrism })
+  }
+  for (const obs of buildArchitecturalObstaclePrisms(nodes, options.levelId ?? null)) {
+    if (deletedSet.has(obs.id)) continue
+    const lv = obs.levelId ?? targetLevelId
+    placedPrisms.push({ levelId: lv, prism: obs.prism })
+    placedWallPrisms.push({ levelId: lv, prism: obs.prism })
+  }
+
   for (const n of Object.values(nodes)) {
     if (deletedSet.has(n.id) || n.visible === false) continue
-    // Seed existing plumbing fixtures (toilets, vanities, tubs, sinks, washers) so furniture never overlaps MEP fixtures
-    if (n.type === 'plumbing:fixture') {
-      const pos = Array.isArray(n.position) ? n.position : null
-      if (pos && typeof pos[0] === 'number' && typeof pos[2] === 'number') {
-        const fk = String(n.fixtureKind ?? n.kind ?? '').toLowerCase()
-        const [defW, defD, defH]: [number, number, number] =
-          fk === 'bathtub' || fk === 'tub-shower-combo'
-            ? [1.62, 0.78, 0.65]
-            : fk === 'shower'
-              ? [1.15, 0.92, 2.05]
-              : fk === 'lavatory'
-                ? [0.85, 0.56, 0.86]
-                : fk === 'water-closet'
-                  ? [0.46, 0.72, 0.78]
-                  : fk === 'kitchen-sink' || fk === 'dishwasher' || fk === 'clothes-washer' || fk === 'laundry-sink'
-                    ? [0.72, 0.66, 0.88]
-                    : [0.75, 0.75, 0.9]
-        const fw = Math.max(0.01, typeof n.widthM === 'number' && Number.isFinite(n.widthM) ? n.widthM : defW)
-        const fd = Math.max(0.01, typeof n.depthM === 'number' && Number.isFinite(n.depthM) ? n.depthM : defD)
-        const fh = Math.max(0.01, typeof n.heightM === 'number' && Number.isFinite(n.heightM) ? n.heightM : defH)
-        const lv = resolveNodeLevelId(nodes, n) ?? targetLevelId
-        placedPrisms.push({
-          levelId: lv,
-          prism: createFurnishingPrismY({
-            centerX: pos[0],
-            centerZ: pos[2],
-            yawRad: extractNodeYawRad(n.rotation),
-            widthM: fw,
-            depthM: fd,
-            yMin: 0,
-            yMax: fh,
-          }),
-        })
-      }
-      continue
-    }
     if (n.type !== 'furnishings:item' && n.type !== 'furnishings:electronics' && n.type !== 'furnishings:plant') {
       continue
     }
@@ -363,10 +346,10 @@ export function planFurnishingsAutoPopulate(
     return false
   }
 
-  const prismHitsDoorSwing = (levelId: string, prism: OrientedPrismY, marginM = 0.48): boolean => {
+  const prismHitsDoorSwing = (levelId: string, prism: OrientedPrismY): boolean => {
     for (const dp of anatomy.doorPrisms) {
-      if (dp.levelId !== levelId) continue
-      const expanded = expandOpeningPrism(dp, marginM, marginM)
+      if (dp.levelId && dp.levelId !== levelId) continue
+      const expanded = buildDoorClearancePrism(dp, nodes[dp.id])
       if (orientedPrismsIntersect(prism, expanded)) return true
     }
     return false

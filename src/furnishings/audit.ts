@@ -19,6 +19,9 @@ import {
 import { deriveDisplayDimensionsM, getFurnishingSpec } from './catalog'
 import {
   type FurnishingWallAnalysis,
+  buildArchitecturalObstaclePrisms,
+  buildDoorClearancePrism,
+  buildPlumbingFixtureKeepoutPrisms,
   createFurnishingPrismY,
   expandOpeningPrism,
   extractBuildingFurnishingsAnatomy,
@@ -235,21 +238,28 @@ export function auditSceneFurnishings(
     items.reduce((sum, it) => sum + (it.isHardwiredLight ? 0 : it.wattageW), 0),
   )
 
-  // 1. FRN-CLR-01: Floor-standing furniture footprint overlap check
+  // 1. FRN-CLR-01: Floor-standing furniture & potted indoor plant footprint overlap check
+  const isInGroundPlant = (it: AuditedItem): boolean =>
+    it.node.type === 'furnishings:plant' && String(it.node.placement ?? '') === 'in-ground'
+
+  const isDiningTuckPair = (a: AuditedItem, b: AuditedItem): boolean =>
+    (a.kind === 'dining-chair' && b.kind.startsWith('dining-table')) ||
+    (b.kind === 'dining-chair' && a.kind.startsWith('dining-table'))
+
   const solidFloorItems = items.filter(
     (it) =>
-      it.node.type !== 'furnishings:plant' &&
+      !isInGroundPlant(it) &&
       !it.isFloorCovering &&
       !it.isDeskTopItem &&
       !it.isWallMounted &&
-      !it.isCeilingMounted &&
-      it.kind !== 'dining-chair',
+      !it.isCeilingMounted,
   )
   for (let i = 0; i < solidFloorItems.length; i++) {
     for (let j = i + 1; j < solidFloorItems.length; j++) {
       const a = solidFloorItems[i]!
       const b = solidFloorItems[j]!
       if (a.levelId && b.levelId && a.levelId !== b.levelId) continue
+      if (isDiningTuckPair(a, b)) continue
       // Symmetric exact OBB-vs-OBB SAT overlap with 4cm XZ / 2cm Y flush tolerance (thin heights <= 0.06m skip Y shrink)
       if (orientedPrismsIntersect(a.prism, b.prism, 0.04, 0.02)) {
         findings.push({
@@ -266,15 +276,21 @@ export function auditSceneFurnishings(
     }
   }
 
-  // 1b. FRN-CLR-01 (wall-mounted pass): Catch overlapping wall-mounted items (e.g. HVAC grate inside OLED TV or framed art)
+  // 1b. FRN-CLR-01 (wall-mounted & elevated AV pass): Catch overlapping wall-mounted items or soundbar-inside-TV
   const wallMountedItems = items.filter(
-    (it) => it.isWallMounted && it.kind !== 'curtain-drape' && it.node.type !== 'furnishings:plant',
+    (it) =>
+      it.node.type !== 'furnishings:plant' &&
+      it.kind !== 'curtain-drape' &&
+      (it.isWallMounted || (it.node.type === 'furnishings:electronics' && it.y >= 0.35)),
   )
   for (let i = 0; i < wallMountedItems.length; i++) {
     for (let j = i + 1; j < wallMountedItems.length; j++) {
       const a = wallMountedItems[i]!
       const b = wallMountedItems[j]!
       if (!sameLevel(a.levelId, b.levelId)) continue
+      // Pass 1b audits wall-mounted items against wall-mounted items and elevated AV (e.g. soundbar inside wall TV);
+      // pairs where neither item is wall-mounted are either audited in Pass 1 or exempt desktop accessories.
+      if (!a.isWallMounted && !b.isWallMounted) continue
       if (orientedPrismsIntersect(a.prism, b.prism, 0.02, 0.02)) {
         findings.push({
           code: 'FRN-CLR-01',
@@ -284,8 +300,35 @@ export function auditSceneFurnishings(
           relatedNodeId: b.node.id,
           roomName: a.roomName,
           message: `Wall-mounted "${a.label}" overlaps "${b.label}" on the same wall plane.`,
-          recommendation: 'Relocate wall-mounted displays, art, sconces, and HVAC registers so they do not intersect.',
+          recommendation: 'Relocate wall-mounted displays, art, sconces, soundbars, and HVAC registers so they do not intersect.',
         })
+      }
+    }
+  }
+
+  // 1b-ii. FRN-CLR-01 (built-in millwork, counter-slabs, hearths & catalog SKU appliances)
+  const archObstacles = buildArchitecturalObstaclePrisms(nodes)
+  if (archObstacles.length > 0) {
+    for (const it of items) {
+      if (isInGroundPlant(it) || it.isFloorCovering || it.isCeilingMounted || it.isDeskTopItem) continue
+      if (it.kind === 'curtain-drape') continue
+      for (const obs of archObstacles) {
+        if (!sameLevel(it.levelId, obs.levelId)) continue
+        // Allow counter/bar stools to tuck slightly under a kitchen island / bar counter overhang
+        if (it.kind === 'bar-stool' && obs.obstacleKind === 'counter-slab') continue
+        if (orientedPrismsIntersect(it.prism, obs.prism, 0.04, 0.02)) {
+          findings.push({
+            code: 'FRN-CLR-01',
+            severity: 'error',
+            category: 'clearance',
+            nodeId: it.node.id,
+            relatedNodeId: obs.id,
+            roomName: it.roomName,
+            message: `"${it.label}" overlaps built-in/appliance "${obs.label}" in 3D space.`,
+            recommendation: 'Separate furnishings from appliances, tall cabinets, islands, and fireplace hearths.',
+          })
+          break
+        }
       }
     }
   }
@@ -351,23 +394,120 @@ export function auditSceneFurnishings(
     }
   }
 
-  // 2. FRN-CLR-02: Door swing / egress pathway obstruction check (>= 0.914m / 36" clear, same level only)
+  // 2. FRN-CLR-02: Door swing / egress pathway obstruction check (full swing arc or sliding threshold, same level only)
   for (const it of items) {
-    if (it.isFloorCovering || it.isCeilingMounted || it.isDeskTopItem) continue
+    if (it.isFloorCovering || it.isCeilingMounted || it.isDeskTopItem || it.kind === 'curtain-drape') continue
     for (const dp of anatomy.doorPrisms) {
       if (it.levelId && dp.levelId && it.levelId !== dp.levelId) continue
-      const expanded = expandOpeningPrism(dp, 0.45, 0.45)
+      const expanded = buildDoorClearancePrism(dp, nodes[dp.id])
       if (orientedPrismsIntersect(it.prism, expanded)) {
         findings.push({
           code: 'FRN-CLR-02',
           severity: 'error',
           category: 'clearance',
           nodeId: it.node.id,
+          relatedNodeId: dp.id,
           roomName: it.roomName,
           message: `"${it.label}" obstructs door swing / egress clearance zone (${dp.id}).`,
-          recommendation: 'Maintain at least 0.914m (36") unobstructed clearance at all doorway swings.',
+          recommendation: 'Maintain unobstructed swing/threshold clearance at all doorways (full door leaf arc for hinged doors, >= 0.65m approach for sliding/pocket doors).',
         })
         break
+      }
+    }
+  }
+  // 2a-ii. FRN-CLR-02 (millwork, vanity counters & catalog appliances vs doors — full 3D [yMin, yMax] check)
+  for (const obs of archObstacles) {
+    for (const dp of anatomy.doorPrisms) {
+      if (obs.levelId && dp.levelId && obs.levelId !== dp.levelId) continue
+      const expanded = buildDoorClearancePrism(dp, nodes[dp.id])
+      if (orientedPrismsIntersect(obs.prism, expanded)) {
+        findings.push({
+          code: 'FRN-CLR-02',
+          severity: 'error',
+          category: 'clearance',
+          nodeId: obs.id,
+          relatedNodeId: dp.id,
+          roomName: String(nodes[obs.id]?.roomName ?? 'Unassigned'),
+          message: `Built-in/appliance "${obs.label}" obstructs door swing / egress clearance zone (${dp.id}).`,
+          recommendation: 'Relocate vanity tops, counters, and appliances completely outside doorway swing and threshold clearance zones.',
+        })
+        break
+      }
+    }
+  }
+
+  // 2c. FRN-CLR-06: Plumbing fixture & shower/tub entry access clearance check (IPC 405.3.1 / IRC R307.1 / NKBA)
+  const plumbingKeepouts = buildPlumbingFixtureKeepoutPrisms(nodes)
+  if (plumbingKeepouts.length > 0) {
+    for (const it of items) {
+      if (isInGroundPlant(it) || it.isFloorCovering || it.isCeilingMounted || it.isDeskTopItem) continue
+      if (it.kind === 'curtain-drape') continue
+      for (const kp of plumbingKeepouts) {
+        if (!sameLevel(it.levelId, kp.levelId)) continue
+        if (orientedPrismsIntersect(it.prism, kp.bodyPrism, 0.03, 0.02)) {
+          findings.push({
+            code: 'FRN-CLR-06',
+            severity: 'error',
+            category: 'clearance',
+            nodeId: it.node.id,
+            relatedNodeId: kp.id,
+            roomName: it.roomName,
+            message: `"${it.label}" overlaps plumbing fixture "${kp.label}" (${kp.fixtureKind}).`,
+            recommendation: 'Relocate furnishings completely outside shower stalls, tubs, toilets, vanities, sinks, and laundry appliances.',
+          })
+          break
+        }
+        const isFlushHighWallDecor = it.isWallMounted && it.y >= 1.2 && it.depthM <= 0.18
+        if (!isFlushHighWallDecor && orientedPrismsIntersect(it.prism, kp.accessPrism, 0.03, 0.02)) {
+          findings.push({
+            code: 'FRN-CLR-06',
+            severity: 'error',
+            category: 'clearance',
+            nodeId: it.node.id,
+            relatedNodeId: kp.id,
+            roomName: it.roomName,
+            message: `"${it.label}" blocks front entry / access clearance for "${kp.label}" (${kp.fixtureKind}).`,
+            recommendation: 'Maintain >= 0.61m (24") unobstructed step-in clearance in front of showers/tubs and >= 0.53m (21") in front of toilets, vanities, sinks, and washers.',
+          })
+          break
+        }
+      }
+    }
+
+    // 2c-ii. FRN-CLR-06 (vanity/counter slabs & catalog appliances vs showers, tubs & toilets — full 3D check)
+    const COUNTER_HOSTED_FIXTURE_RE = /^(lavatory|kitchen-sink|dishwasher|laundry-sink|clothes-washer)$/i
+    const SINK_BASIN_FIXTURE_RE = /^(lavatory|kitchen-sink|laundry-sink)$/i
+    for (const obs of archObstacles) {
+      for (const kp of plumbingKeepouts) {
+        if (!sameLevel(obs.levelId, kp.levelId)) continue
+        if (obs.obstacleKind === 'counter-slab' && COUNTER_HOSTED_FIXTURE_RE.test(kp.fixtureKind)) continue
+        if (obs.obstacleKind === 'catalog-sku' && SINK_BASIN_FIXTURE_RE.test(kp.fixtureKind)) continue
+        if (orientedPrismsIntersect(obs.prism, kp.bodyPrism, 0.03, 0.02)) {
+          findings.push({
+            code: 'FRN-CLR-06',
+            severity: 'error',
+            category: 'clearance',
+            nodeId: obs.id,
+            relatedNodeId: kp.id,
+            roomName: String(nodes[obs.id]?.roomName ?? 'Unassigned'),
+            message: `Built-in/appliance "${obs.label}" overlaps plumbing fixture "${kp.label}" (${kp.fixtureKind}).`,
+            recommendation: 'Align vanity tops strictly over lavatory sinks and keep counters/appliances clear of showers, tubs, and toilets.',
+          })
+          break
+        }
+        if (orientedPrismsIntersect(obs.prism, kp.accessPrism, 0.03, 0.02)) {
+          findings.push({
+            code: 'FRN-CLR-06',
+            severity: 'error',
+            category: 'clearance',
+            nodeId: obs.id,
+            relatedNodeId: kp.id,
+            roomName: String(nodes[obs.id]?.roomName ?? 'Unassigned'),
+            message: `Built-in/appliance "${obs.label}" blocks front entry / access clearance for "${kp.label}" (${kp.fixtureKind}).`,
+            recommendation: 'Keep vanity counters and appliances outside the 24" shower/tub entry zone and 21" toilet access zone.',
+          })
+          break
+        }
       }
     }
   }
