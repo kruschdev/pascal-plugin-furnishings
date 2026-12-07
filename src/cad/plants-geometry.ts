@@ -101,7 +101,7 @@ function buildPlanterPot(
 }
 
 export function buildPlantCad(params: PlantCadParams): Group {
-  const safeHeightM = Number.isFinite(params.heightM) ? Math.min(30, Math.max(0.2, params.heightM)) : 1.2
+  const safeHeightM = Number.isFinite(params.heightM) ? Math.min(45, Math.max(0.2, params.heightM)) : 1.2
   const safeCanopyRadiusM = Number.isFinite(params.canopyRadiusM)
     ? Math.min(15, Math.max(0.12, params.canopyRadiusM))
     : 0.5
@@ -129,15 +129,25 @@ function buildPlantCadInternal(params: PlantCadParams): Group {
   const season: PlantSeason = params.season ?? 'summer'
   const rawScale = PLANT_MATURITY_SCALE[params.maturity ?? 'mature']
   const scale = typeof rawScale === 'number' && Number.isFinite(rawScale) ? rawScale : 1.0
-  const h = Math.min(40, Math.max(0.25, params.heightM * scale))
+  const h = Math.min(45, Math.max(0.25, params.heightM * scale))
   const r = Math.min(20, Math.max(0.15, params.canopyRadiusM * scale))
   const potStyle: PotStyle = params.potStyle ?? 'none'
 
   const g = new Group()
   g.name = `plant:${params.kind}`
 
-  const addBlob = (x: number, y: number, z: number, rad: number, mat: MeshStandardMaterial, sx = 1, sy = 1, sz = 1) => {
-    const m = new Mesh(new IcosahedronGeometry(Math.max(0.04, rad), 1), mat)
+  const addBlob = (
+    x: number,
+    y: number,
+    z: number,
+    rad: number,
+    mat: MeshStandardMaterial,
+    sx = 1,
+    sy = 1,
+    sz = 1,
+    detail = 1,
+  ) => {
+    const m = new Mesh(new IcosahedronGeometry(Math.max(0.04, rad), detail), mat)
     m.position.set(x, y, z)
     m.scale.set(sx, sy, sz)
     m.rotation.set(rand() * 3, rand() * 3, rand() * 3)
@@ -156,8 +166,147 @@ function buildPlantCadInternal(params: PlantCadParams): Group {
       const potBaseY = buildPlanterPot(g, potStyle, Math.min(0.36, r * 0.32), Math.min(0.46, h * 0.18), pool)
       const availH = Math.max(0.5, h - potBaseY)
       const barkMat = pool.bark(params.kind === 'tree-olive-ornamental' ? '#7c7368' : '#5a4332')
+      const isTallSpecimen = availH >= 6.0
 
-      // Primary trunk
+      if (isTallSpecimen) {
+        // True-to-scale 20-130ft hardwood/specimen allometry: realistic DBH trunk taper, root flare,
+        // scaffold boughs + secondary upper limbs, and multi-tier organic canopy clusters.
+        const trunkRatio = params.kind === 'tree-maple-japanese' ? 0.36 : 0.43
+        const trunkH = availH * trunkRatio
+        const baseDbhRadius =
+          params.kind === 'tree-oak-deciduous'
+            ? Math.min(0.72, Math.max(0.14, availH * 0.022 + r * 0.032))
+            : Math.min(0.48, Math.max(0.11, availH * 0.017 + r * 0.025))
+
+        // Buttress root flare collar + tapered primary bole
+        const flareH = Math.min(1.1, trunkH * 0.22)
+        const flare = new Mesh(new CylinderGeometry(baseDbhRadius * 0.96, baseDbhRadius * 1.38, flareH, 12), barkMat)
+        flare.position.set(0, potBaseY + flareH / 2, 0)
+        flare.castShadow = true
+        flare.receiveShadow = true
+        g.add(flare)
+
+        const upperTrunkH = trunkH - flareH * 0.85
+        const trunk = new Mesh(new CylinderGeometry(baseDbhRadius * 0.56, baseDbhRadius * 0.96, upperTrunkH, 12), barkMat)
+        trunk.position.set(0, potBaseY + flareH * 0.85 + upperTrunkH / 2, 0)
+        trunk.castShadow = true
+        trunk.receiveShadow = true
+        g.add(trunk)
+
+        // Central leader extension into mid-crown
+        const leaderH = availH * 0.26
+        const leader = new Mesh(new CylinderGeometry(baseDbhRadius * 0.22, baseDbhRadius * 0.54, leaderH, 9), barkMat)
+        leader.position.set(0, potBaseY + trunkH * 0.92 + leaderH / 2, 0)
+        leader.rotation.z = (rand() - 0.5) * 0.12
+        leader.castShadow = true
+        g.add(leader)
+
+        const branchCount = availH >= 15 ? 8 : 7
+        const lowerScaffoldTips: Array<[number, number, number]> = []
+        const upperLimbTips: Array<[number, number, number]> = []
+
+        // Lower / mid scaffold limbs reaching toward canopy perimeter `r`
+        for (let i = 0; i < branchCount; i++) {
+          const angle = (i / branchCount) * Math.PI * 2 + (rand() - 0.5) * 0.36
+          const targetHorizReach = r * (0.58 + rand() * 0.22)
+          const targetVertRise = availH * (0.18 + rand() * 0.14)
+          const bLen = Math.hypot(targetHorizReach, targetVertRise)
+          const tilt = Math.atan2(targetHorizReach, targetVertRise)
+          const startY = potBaseY + trunkH * (0.74 + (i % 3) * 0.09 + rand() * 0.08)
+
+          const bMesh = new Mesh(new CylinderGeometry(baseDbhRadius * 0.18, baseDbhRadius * 0.42, bLen, 8), barkMat)
+          const dx = Math.sin(tilt) * Math.cos(angle) * (bLen * 0.5)
+          const dy = Math.cos(tilt) * (bLen * 0.5)
+          const dz = Math.sin(tilt) * Math.sin(angle) * (bLen * 0.5)
+          bMesh.position.set(dx, startY + dy, dz)
+          bMesh.rotation.order = 'YXZ'
+          bMesh.rotation.y = -angle + Math.PI / 2
+          bMesh.rotation.x = tilt
+          bMesh.castShadow = true
+          g.add(bMesh)
+          lowerScaffoldTips.push([dx * 1.92, startY + dy * 1.92, dz * 1.92])
+        }
+
+        // Upper ascending crown limbs
+        const upperCount = 5
+        for (let u = 0; u < upperCount; u++) {
+          const angle = (u / upperCount) * Math.PI * 2 + 0.38 + (rand() - 0.5) * 0.3
+          const targetHoriz = r * (0.32 + rand() * 0.18)
+          const targetVert = availH * (0.22 + rand() * 0.1)
+          const uLen = Math.hypot(targetHoriz, targetVert)
+          const tilt = Math.atan2(targetHoriz, targetVert)
+          const startY = potBaseY + trunkH + leaderH * (0.45 + rand() * 0.35)
+
+          const uMesh = new Mesh(new CylinderGeometry(baseDbhRadius * 0.12, baseDbhRadius * 0.26, uLen, 7), barkMat)
+          const dx = Math.sin(tilt) * Math.cos(angle) * (uLen * 0.5)
+          const dy = Math.cos(tilt) * (uLen * 0.5)
+          const dz = Math.sin(tilt) * Math.sin(angle) * (uLen * 0.5)
+          uMesh.position.set(dx, startY + dy, dz)
+          uMesh.rotation.order = 'YXZ'
+          uMesh.rotation.y = -angle + Math.PI / 2
+          uMesh.rotation.x = tilt
+          uMesh.castShadow = true
+          g.add(uMesh)
+          upperLimbTips.push([dx * 1.88, startY + dy * 1.88, dz * 1.88])
+        }
+
+        const palette =
+          params.kind === 'tree-olive-ornamental'
+            ? ['#7d9478', '#8ea688', '#687d63']
+            : resolveDeciduousPalette(params.kind, season)
+
+        if (palette.length > 0) {
+          const mats = palette.map((hex) => pool.foliage(hex))
+          const crownSpanH = availH - trunkH * 0.78
+          const blobDetail = availH >= 14 ? 2 : 1
+
+          // 1. Mid-crown core volume
+          addBlob(
+            0,
+            potBaseY + trunkH * 0.85 + crownSpanH * 0.46,
+            0,
+            Math.min(r * 0.56, crownSpanH * 0.44),
+            mats[0]!,
+            1.14,
+            0.84,
+            1.14,
+            blobDetail,
+          )
+
+          // 2. Lower/outer scaffold foliage lobes framing true canopyRadiusM `r`
+          for (let i = 0; i < lowerScaffoldTips.length; i++) {
+            const [tx, ty, tz] = lowerScaffoldTips[i]!
+            const lobeR = Math.min(r * (0.36 + rand() * 0.1), crownSpanH * 0.34)
+            const clampedY = Math.min(potBaseY + availH - lobeR * 0.78, Math.max(potBaseY + trunkH * 0.72, ty))
+            addBlob(tx * 0.94, clampedY, tz * 0.94, lobeR, mats[i % mats.length]!, 1.18, 0.76, 1.18, 1)
+          }
+
+          // 3. Upper shoulder crown clusters
+          for (let u = 0; u < upperLimbTips.length; u++) {
+            const [ux, uy, uz] = upperLimbTips[u]!
+            const lobeR = Math.min(r * (0.34 + rand() * 0.1), crownSpanH * 0.32)
+            const clampedY = Math.min(potBaseY + availH - lobeR * 0.82, uy)
+            addBlob(ux * 0.92, clampedY, uz * 0.92, lobeR, mats[(u + 1) % mats.length]!, 1.12, 0.82, 1.12, 1)
+          }
+
+          // 4. Naturalistic apical crown dome peaking near `potBaseY + availH`
+          const apexR = Math.min(r * 0.4, crownSpanH * 0.28)
+          addBlob(
+            (rand() - 0.5) * r * 0.1,
+            potBaseY + availH - apexR * 0.76,
+            (rand() - 0.5) * r * 0.1,
+            apexR,
+            mats[1 % mats.length]!,
+            1.12,
+            0.82,
+            1.12,
+            blobDetail,
+          )
+        }
+        return g
+      }
+
+      // Standard small/ornamental tree (< 6m)
       const trunkH = availH * (params.kind === 'tree-maple-japanese' ? 0.42 : 0.48)
       const trunkR = Math.max(0.04, r * (params.kind === 'tree-oak-deciduous' ? 0.12 : 0.09))
       const trunk = new Mesh(new CylinderGeometry(trunkR * 0.65, trunkR * 1.18, trunkH, 10), barkMat)
@@ -166,7 +315,6 @@ function buildPlantCadInternal(params: PlantCadParams): Group {
       trunk.receiveShadow = true
       g.add(trunk)
 
-      // Radiating primary branches
       const branchCount = params.kind === 'tree-oak-deciduous' ? 6 : 5
       const branchTips: Array<[number, number, number]> = []
       for (let i = 0; i < branchCount; i++) {
@@ -187,7 +335,6 @@ function buildPlantCadInternal(params: PlantCadParams): Group {
         branchTips.push([dx * 1.9, startY + dy * 1.9, dz * 1.9])
       }
 
-      // Canopy foliage clusters (evergreen olive keeps silver-green year round; deciduous drops in winter)
       const palette =
         params.kind === 'tree-olive-ornamental'
           ? ['#7d9478', '#8ea688', '#687d63']
@@ -195,14 +342,12 @@ function buildPlantCadInternal(params: PlantCadParams): Group {
 
       if (palette.length > 0) {
         const mats = palette.map((hex) => pool.foliage(hex))
-        // Central crown
         addBlob(0, potBaseY + availH * 0.78, 0, r * 0.62, mats[0]!, 1.12, 0.78, 1.12)
         for (let i = 0; i < branchTips.length; i++) {
           const [tx, ty, tz] = branchTips[i]!
           const m = mats[i % mats.length]!
           addBlob(tx, Math.min(potBaseY + availH * 0.88, ty + r * 0.14), tz, r * (0.44 + rand() * 0.16), m, 1.15, 0.76, 1.15)
         }
-        // Secondary outer leaf puffs for organic depth
         for (let k = 0; k < 5; k++) {
           const a = (k / 5) * Math.PI * 2 + 0.35
           addBlob(
@@ -225,22 +370,40 @@ function buildPlantCadInternal(params: PlantCadParams): Group {
     // =====================================================================
     case 'tree-pine-evergreen': {
       const barkMat = pool.bark('#4f3829')
-      const trunk = new Mesh(new CylinderGeometry(r * 0.05, r * 0.13, h * 0.45, 10), barkMat)
-      trunk.position.set(0, h * 0.225, 0)
+      const isTallConifer = h >= 6.0
+      const trunkBaseR = isTallConifer
+        ? Math.min(0.55, Math.max(0.12, h * 0.016 + r * 0.025))
+        : Math.max(0.05, r * 0.13)
+      const trunkTopR = trunkBaseR * (isTallConifer ? 0.24 : 0.38)
+      const trunkH = h * (isTallConifer ? 0.82 : 0.45)
+
+      const trunk = new Mesh(new CylinderGeometry(trunkTopR, trunkBaseR, trunkH, 10), barkMat)
+      trunk.position.set(0, trunkH * 0.5, 0)
       trunk.castShadow = true
+      trunk.receiveShadow = true
       g.add(trunk)
 
-      const tiers = 5
+      const tiers = isTallConifer ? Math.min(11, Math.max(7, Math.round(h / 2.6))) : 5
       const colors = season === 'winter' ? ['#29533f', '#356650', '#4f7c6b'] : ['#1f4d2e', '#28603a', '#317246']
       const mats = colors.map((c) => pool.foliage(c, 0.84))
+      const crownStartFrac = isTallConifer ? 0.26 : 0.28
+
       for (let i = 0; i < tiers; i++) {
         const t = i / (tiers - 1)
-        const coneR = r * (1.0 - t * 0.68)
-        const coneH = h * (0.34 - t * 0.04)
-        const coneY = h * (0.28 + t * 0.57)
-        const cone = new Mesh(new ConeGeometry(coneR, coneH, 10), mats[i % mats.length]!)
-        cone.position.set(0, coneY, 0)
-        cone.rotation.y = i * 0.55
+        // Naturalistic parabolic conifer profile: full lower skirt tapering cleanly to spire tip
+        const profile = isTallConifer ? Math.pow(1 - t * 0.84, 0.88) : 1.0 - t * 0.68
+        const coneR = r * profile * (0.94 + rand() * 0.1)
+        const coneH = isTallConifer
+          ? (h * (1 - crownStartFrac) * 1.48) / tiers
+          : h * (0.34 - t * 0.04)
+        const coneY = isTallConifer
+          ? h * crownStartFrac + t * (h * (1 - crownStartFrac) - coneH * 0.5) + coneH * 0.35
+          : h * (0.28 + t * 0.57)
+
+        const cone = new Mesh(new ConeGeometry(Math.max(0.12, coneR), coneH, isTallConifer ? 12 : 10), mats[i % mats.length]!)
+        const jitterOff = isTallConifer ? (1 - t) * r * 0.04 : 0
+        cone.position.set((rand() - 0.5) * jitterOff, Math.min(h - coneH * 0.48, coneY), (rand() - 0.5) * jitterOff)
+        cone.rotation.y = i * 0.62 + rand() * 0.25
         cone.castShadow = true
         cone.receiveShadow = true
         g.add(cone)
@@ -250,17 +413,24 @@ function buildPlantCadInternal(params: PlantCadParams): Group {
 
     case 'tree-cypress-columnar': {
       const barkMat = pool.bark('#513b2c')
-      const trunk = new Mesh(new CylinderGeometry(0.05, 0.08, h * 0.25, 8), barkMat)
-      trunk.position.set(0, h * 0.125, 0)
+      const isTallCypress = h >= 6.0
+      const baseR = isTallCypress ? Math.min(0.28, Math.max(0.08, h * 0.012)) : 0.08
+      const trunk = new Mesh(new CylinderGeometry(baseR * 0.6, baseR, h * 0.24, 8), barkMat)
+      trunk.position.set(0, h * 0.12, 0)
+      trunk.castShadow = true
       g.add(trunk)
 
       const mat1 = pool.foliage('#234c31', 0.82)
       const mat2 = pool.foliage('#2c5e3d', 0.82)
-      for (let i = 0; i < 6; i++) {
-        const t = i / 5
-        const segR = r * (0.85 - t * 0.58)
-        const segY = h * (0.2 + t * 0.68)
-        addBlob(0, segY, 0, segR, i % 2 === 0 ? mat1 : mat2, 1, 1.9, 1)
+      const segments = isTallCypress ? Math.min(12, Math.max(8, Math.round(h / 1.8))) : 6
+      for (let i = 0; i < segments; i++) {
+        const t = i / (segments - 1)
+        // Classical flame-columnar silhouette: swells slightly above base, tapers to fine spire
+        const envelope = isTallCypress ? Math.sin(Math.min(1, t * 0.88 + 0.18) * Math.PI) * 0.72 + (1 - t) * 0.36 : 0.85 - t * 0.58
+        const segR = Math.max(0.1, r * Math.min(1.0, envelope))
+        const segY = h * (0.16 + t * 0.78)
+        const sy = isTallCypress ? Math.max(1.5, (h / segments) / Math.max(0.15, segR * 0.85)) : 1.9
+        addBlob(0, segY, 0, segR, i % 2 === 0 ? mat1 : mat2, 1, Math.min(2.6, sy), 1)
       }
       return g
     }
@@ -270,31 +440,35 @@ function buildPlantCadInternal(params: PlantCadParams): Group {
     // =====================================================================
     case 'tree-palm-fan': {
       const barkMat = pool.bark('#7a624a')
-      const segs = 7
+      const segs = h >= 10 ? Math.min(14, Math.round(h / 1.4)) : 7
       let curX = 0
       let curY = 0
+      const baseSegR = Math.min(0.32, Math.max(0.16, h * 0.015))
       for (let i = 0; i < segs; i++) {
-        const segH = (h * 0.78) / segs
-        const segR = Math.max(0.07, 0.18 - i * 0.014)
-        const seg = new Mesh(new CylinderGeometry(segR * 0.94, segR * 1.06, segH, 10), barkMat)
-        const lean = i * 0.035
-        seg.position.set(curX + lean * 0.4, curY + segH / 2, 0)
+        const segH = (h * 0.82) / segs
+        const t = i / Math.max(1, segs - 1)
+        const segR = Math.max(0.08, baseSegR * (1 - t * 0.42))
+        const seg = new Mesh(new CylinderGeometry(segR * 0.95, segR * 1.05, segH, 10), barkMat)
+        const lean = t * 0.22
+        const dx = Math.sin(lean) * segH
+        const dy = Math.cos(lean) * segH
+        seg.position.set(curX + dx * 0.5, curY + dy * 0.5, 0)
         seg.rotation.z = -lean
         seg.castShadow = true
         g.add(seg)
-        curX += Math.sin(lean) * segH * 0.65
-        curY += segH * 0.98
+        curX += dx * 0.96
+        curY += dy * 0.96
       }
       const frondMat = pool.foliage('#3c7a38', 0.7)
-      const frondCount = 10
+      const frondCount = h >= 10 ? 14 : 10
       for (let i = 0; i < frondCount; i++) {
         const a = (i / frondCount) * Math.PI * 2
         const fLen = r * (0.88 + rand() * 0.22)
-        const frond = new Mesh(new BoxGeometry(0.18, 0.03, fLen), frondMat)
+        const frond = new Mesh(new BoxGeometry(Math.max(0.18, r * 0.1), 0.035, fLen), frondMat)
         frond.position.set(curX + Math.sin(a) * fLen * 0.46, curY + 0.08, Math.cos(a) * fLen * 0.46)
         frond.rotation.order = 'YXZ'
         frond.rotation.y = a
-        frond.rotation.x = 0.42 + (i % 2) * 0.18
+        frond.rotation.x = 0.38 + (i % 3) * 0.16
         frond.castShadow = true
         g.add(frond)
       }

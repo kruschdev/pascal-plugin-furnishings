@@ -771,7 +771,13 @@ export function auditSceneFurnishings(
           : `Indoor houseplant "${pl.label}" is placed outdoors outside the enclosed building envelope.`,
         recommendation: 'Relocate tropical houseplants indoors or swap to an outdoor-hardy shrub or planter.',
       })
-    } else if (pl.minFoundationClearanceM > 0 && anatomy.walls.length > 0 && (!insideRoom || insideRoom.isOutdoor)) {
+    } else if (
+      pl.minFoundationClearanceM > 0 &&
+      anatomy.walls.length > 0 &&
+      (!insideRoom || insideRoom.isOutdoor) &&
+      !(pl.node as Record<string, unknown>).isExistingCanopy &&
+      !((pl.node.metadata as Record<string, unknown> | undefined)?.isExistingCanopy === true)
+    ) {
       const levelWalls = pl.levelId
         ? anatomy.walls.filter((w) => !w.levelId || w.levelId === pl.levelId)
         : anatomy.walls
@@ -790,8 +796,13 @@ export function auditSceneFurnishings(
     }
   }
 
-  // 9. FRN-BOT-03: Tree trunk & canopy crowding check (same level only)
-  const trees = plantItems.filter((p) => p.kind.startsWith('tree-'))
+  // 9. FRN-BOT-03: Tree trunk & canopy crowding check (same level only; skip existing surveyed LiDAR canopies)
+  const trees = plantItems.filter(
+    (p) =>
+      p.kind.startsWith('tree-') &&
+      !(p.node as Record<string, unknown>).isExistingCanopy &&
+      !((p.node.metadata as Record<string, unknown> | undefined)?.isExistingCanopy === true),
+  )
   for (let i = 0; i < trees.length; i++) {
     for (let j = i + 1; j < trees.length; j++) {
       const a = trees[i]!
