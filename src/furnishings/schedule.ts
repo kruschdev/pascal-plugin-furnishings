@@ -166,6 +166,14 @@ export function buildFurnishingsSchedule(
     ) {
       continue
     }
+    // Never bill existing surveyed on-lot or neighboring off-lot LiDAR canopy trees into the planting schedule
+    if (
+      node.type === 'furnishings:plant' &&
+      (node.isExistingCanopy === true ||
+        (node.metadata as Record<string, unknown> | undefined)?.isExistingCanopy === true)
+    ) {
+      continue
+    }
     const kind = String(node.itemKind ?? node.plantKind ?? '')
     const spec = getFurnishingSpec(kind)
     const domain: FurnishingDomain = spec?.domain ?? (node.type === 'furnishings:plant' ? 'trees-plants' : node.type === 'furnishings:electronics' ? 'electronics-av' : 'seating')

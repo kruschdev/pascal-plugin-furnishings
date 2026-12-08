@@ -8,6 +8,7 @@ import {
   normalizeLidarTrees,
   planLidarLandscaping,
 } from '../furnishings/lidar-landscape'
+import { buildFurnishingsSchedule } from '../furnishings/schedule'
 
 describe('lidar-landscape allometry & species inference', () => {
   test('estimateAllometricCrownDiameterM recovers realistic crowns for tall trees across biomes', () => {
@@ -252,5 +253,39 @@ describe('FurnishingsPlantNode schema & tall procedural CAD geometry (40-85ft)',
     })
     expect(plan.onLotTrees).toHaveLength(1)
     expect(plan.onLotTrees[0]!.id).toBe('dom')
+
+    // 4. Round 2: Existing surveyed / off-lot LiDAR trees (isExistingCanopy: true) are never billed in schedule
+    const sched = buildFurnishingsSchedule({
+      existing1: {
+        id: 'existing1',
+        type: 'furnishings:plant',
+        plantKind: 'tree-oak-deciduous',
+        isExistingCanopy: true,
+        heightM: 22,
+        canopyRadiusM: 6,
+      },
+      newTree1: {
+        id: 'newTree1',
+        type: 'furnishings:plant',
+        plantKind: 'tree-maple-ornamental',
+        heightM: 4.5,
+        canopyRadiusM: 1.8,
+      },
+    })
+    expect(sched.rows).toHaveLength(1)
+    expect(sched.rows[0]!.nodeId).toBe('newTree1')
+
+    // 5. Round 2: Nested { canopy: { trees } } preserves sibling outer groundDtmStats.sceneDatumElevM
+    const splitPlan = planLidarLandscaping({
+      lidarPayload: {
+        canopy: {
+          trees: [{ id: 'c1', xM: 4, zM: 5, heightM: 12, crownDiameterM: 5, groundElevM: 148.5, insideParcel: true }],
+        },
+        groundDtmStats: { sceneDatumElevM: 140.0 },
+      },
+      parcelPolygon: [[-20, -20], [20, -20], [20, 20], [-20, 20]],
+      buildingFootprints: [],
+    })
+    expect(splitPlan.onLotTrees[0]!.baseYM).toBeCloseTo(8.5, 2)
   })
 })

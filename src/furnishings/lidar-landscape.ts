@@ -446,12 +446,18 @@ function extractUsgsPayload(raw: unknown): UsgsLidarPayloadLike | null {
   if (Array.isArray(obj.trees)) {
     return obj as unknown as UsgsLidarPayloadLike
   }
-  // Support nested wrapper e.g. { lidar: { trees: [...] } } or { canopy: { trees: [...] } }
-  if (obj.lidar && typeof obj.lidar === 'object' && Array.isArray((obj.lidar as Record<string, unknown>).trees)) {
-    return obj.lidar as unknown as UsgsLidarPayloadLike
-  }
-  if (obj.canopy && typeof obj.canopy === 'object' && Array.isArray((obj.canopy as Record<string, unknown>).trees)) {
-    return obj.canopy as unknown as UsgsLidarPayloadLike
+  // Support nested wrapper e.g. { lidar: { trees: [...] } } or { canopy: { trees: [...] } },
+  // preserving sibling source / groundDtmStats metadata from the outer container as fallbacks.
+  for (const key of ['lidar', 'canopy'] as const) {
+    const sub = obj[key]
+    if (sub && typeof sub === 'object' && Array.isArray((sub as Record<string, unknown>).trees)) {
+      const subObj = sub as Record<string, unknown>
+      return {
+        ...(subObj as unknown as UsgsLidarPayloadLike),
+        source: (subObj.source ?? obj.source) as UsgsLidarPayloadLike['source'],
+        groundDtmStats: (subObj.groundDtmStats ?? obj.groundDtmStats) as UsgsLidarPayloadLike['groundDtmStats'],
+      }
+    }
   }
   return null
 }
