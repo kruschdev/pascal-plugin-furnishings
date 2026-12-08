@@ -452,10 +452,22 @@ function extractUsgsPayload(raw: unknown): UsgsLidarPayloadLike | null {
     const sub = obj[key]
     if (sub && typeof sub === 'object' && Array.isArray((sub as Record<string, unknown>).trees)) {
       const subObj = sub as Record<string, unknown>
+      const outerStats =
+        obj.groundDtmStats && typeof obj.groundDtmStats === 'object'
+          ? (obj.groundDtmStats as Record<string, unknown>)
+          : null
+      const innerStats =
+        subObj.groundDtmStats && typeof subObj.groundDtmStats === 'object'
+          ? (subObj.groundDtmStats as Record<string, unknown>)
+          : null
+      const mergedStats =
+        outerStats && innerStats
+          ? { ...outerStats, ...innerStats }
+          : (innerStats ?? outerStats ?? undefined)
       return {
         ...(subObj as unknown as UsgsLidarPayloadLike),
         source: (subObj.source ?? obj.source) as UsgsLidarPayloadLike['source'],
-        groundDtmStats: (subObj.groundDtmStats ?? obj.groundDtmStats) as UsgsLidarPayloadLike['groundDtmStats'],
+        groundDtmStats: mergedStats as UsgsLidarPayloadLike['groundDtmStats'],
       }
     }
   }
